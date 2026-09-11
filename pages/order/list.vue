@@ -14,6 +14,8 @@
 						<text class="ol__amount">¥{{ money(o.amount) }}</text>
 						<text class="ol__no">{{ o.reservation_no }}</text>
 					</view>
+					<!-- held = 占位待付，逾期自动释放：列表上直接给付款入口，别让客人先点进详情 -->
+					<button v-if="o.status === 'held'" class="ol__pay" @tap.stop="goPay(o.reservation_no)">去支付</button>
 				</view>
 			</RyCard>
 		</scroll-view>
@@ -56,6 +58,10 @@ onPullDownRefresh(async () => {
 function goDetail(no: string) {
 	uni.navigateTo({ url: `/pages/order/detail?no=${no}` })
 }
+function goPay(no: string) {
+	// 只带单号：收银台从服务端订单取金额/住期，且不会为同一住期再 hold 一次。
+	uni.navigateTo({ url: `/pages/pay/index?source=reservation&res_no=${encodeURIComponent(no)}` })
+}
 </script>
 
 <style lang="scss" scoped>
@@ -70,4 +76,16 @@ function goDetail(no: string) {
 .ol__row { display: flex; justify-content: space-between; align-items: baseline; margin-top: 4rpx; }
 .ol__amount { color: $ry-color-primary; font-size: $ry-font-lg; font-weight: 700; }
 .ol__no { color: $ry-text-placeholder; font-size: $ry-font-sm; }
+.ol__pay {
+	align-self: flex-end;
+	margin-top: $ry-space-xs;
+	background: $ry-color-primary;
+	color: #fff;
+	height: 60rpx;
+	line-height: 60rpx;
+	padding: 0 $ry-space-md;
+	border-radius: 999rpx;
+	font-size: $ry-font-sm;
+	&::after { border: none; }
+}
 </style>

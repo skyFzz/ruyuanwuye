@@ -44,6 +44,10 @@ export interface GeoInfo {
 export interface Media {
 	src: string
 	id?: number
+	// 相册里混着看房视频（后端 kind='video'）。<image> 渲染 mp4 只会是一格黑框，
+	// 必须按 kind 分流到 <video>。
+	kind?: 'photo' | 'video'
+	mime?: string
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -68,6 +72,10 @@ export interface MinsuListItem extends ListingBase {
 	review_num?: number
 	instant_book?: boolean
 	tags?: string[] // 「可做饭」「近地铁」等卖点
+	// 带住期查询时后端给的**这段日期的真实报价**（预订引擎自己算的，与 hold 同源）。
+	// 有值就显示它而不是基础日均价——卡片不能挂出一个下单会被拒的价。
+	stay_total?: number
+	stay_nights?: number
 }
 
 // 酒店：单元=整栋物业（booking 卡：从¥X/晚起，N 个房型）
@@ -78,6 +86,9 @@ export interface HotelListItem extends ListingBase {
 	rating?: number
 	review_num?: number
 	star?: number // 星级（1-5，可空）
+	free_rooms?: number // 带住期查询：这几晚真正空着的房间数
+	stay_total?: number // 带住期查询：这几晚可订房间里最便宜的总价
+	stay_nights?: number
 }
 
 // 出租：单元=房间（appfolio 行：户型/朝向/月租/可入住日）
@@ -120,6 +131,9 @@ export interface BackendUnitCard {
 	price_unit: string // 晚 | 月 | 总价
 	short_rent_price?: number // 短租价 元/月（后端若下发则并列展示；无则不显示）
 	cover_url?: string
+	// 带住期（in/out）查询时才下发：该住期的真实报价（预订引擎报的，与 hold 同源）。
+	stay_total?: number
+	stay_nights?: number
 	status: string
 	// 房型详情（omitempty，后端可能下发）
 	type_name?: string
@@ -141,6 +155,9 @@ export interface BackendPropertyCard {
 	room_type_count: number
 	rooms_total: number
 	from_price: number
+	// 带住期查询时才下发（后端把 0 空房的物业整条剔掉）。
+	free_rooms?: number
+	stay_total?: number
 }
 
 // 后端房型详情（GET /api/browse/*/{id} 里内嵌）——承载对客展示的全部房源详情。
@@ -162,6 +179,16 @@ export interface BackendRoomTypeDetail {
 	check_in_time: string
 	check_out_time: string
 	cover_url: string
+	// 新相册（prop_.listing_media）。房型详情/房间详情都下发整册，**不是只有封面** ——
+	// 只读 cover_url 会让详情页的轮播永远只有一张图。
+	images?: BackendMedia[]
+}
+
+// 后端相册一项（browse.MediaItem）。
+export interface BackendMedia {
+	src: string // /media/<key>，展示时用 mediaUrl() 拼绝对地址
+	mime: string
+	kind: 'photo' | 'video'
 }
 
 // 民宿/出租/出售 详情（GET /api/browse/{homestay|rent|sale}/{room_id}）
@@ -178,6 +205,8 @@ export interface BackendUnitDetail extends BackendRoomTypeDetail {
 	price: number // 按 mode：日均价 / 长租价 / 挂牌价
 	price_unit: string // 晚 | 月 | 总价
 	status: string
+	// 房间自己的相册（有则覆盖房型相册，后端已按此优先级合并）。
+	images?: BackendMedia[]
 }
 
 // 酒店详情（GET /api/browse/hotel/{property_id}）= 物业 + 房型数组。
@@ -220,7 +249,7 @@ export interface MinsuDetail extends DetailShared {
 
 // 酒店详情：物业信息 + 房型列表（每型可订/下单）；地图=整栋
 export interface HotelRoomType {
-	id: number
+	id: number // ⚠️ room_type_id，不是 room_id：下单必须传 room_type 让服务端派房
 	name: string // 「豪华大床房」
 	price: number // 元/晚
 	capacity: number
@@ -228,6 +257,7 @@ export interface HotelRoomType {
 	bed?: string // 「1.8m 大床」
 	amenities?: string[]
 	cover?: string
+	images?: Media[] // 该房型相册（弹层里可预览）
 	stock?: number // 余量
 }
 export interface HotelDetail extends DetailShared {

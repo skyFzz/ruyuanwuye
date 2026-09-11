@@ -28,7 +28,10 @@
 			>
 				<text class="ry-cal__day">{{ dayNum(d.date) }}</text>
 				<text v-if="!d.booked && !isPast(d.date)" class="ry-cal__price">¥{{ d.price }}</text>
-				<text v-else-if="d.booked" class="ry-cal__sold">已订</text>
+				<!-- 不可订的**原因**（已订/维修中/未上架/无报价），不是一律「已订」 -->
+				<text v-else-if="d.booked" class="ry-cal__sold">{{ unavailLabel(d.reason) }}</text>
+				<!-- 酒店房型日历：紧张时露出余房数（余房充足就不打扰） -->
+				<text v-if="scarce(d)" class="ry-cal__left">余{{ d.free }}</text>
 				<text v-if="tagOf(d.date)" class="ry-cal__tag">{{ tagOf(d.date) }}</text>
 			</view>
 		</view>
@@ -37,6 +40,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { unavailLabel } from '@/shared/types/booking'
 import type { AvailabilityResp, DayAvailability } from '@/shared/types/booking'
 import { firstWeekday, ym, daysBetween, nightsRange } from '@/shared/utils/date'
 
@@ -53,11 +57,21 @@ const emit = defineEmits<{
 	(e: 'update:checkOut', v: string): void
 	(e: 'update:month', v: string): void
 	(e: 'pickBooked'): void // 选中区间跨越已订日
+	(e: 'tooShort', minStay: number): void // 不足入住日要求的最少连住晚数
 }>()
 
 const weekLabels = ['日', '一', '二', '三', '四', '五', '六']
 
 const days = computed<DayAvailability[]>(() => props.availability?.days ?? [])
+const byDate = computed(() => {
+	const m: Record<string, DayAvailability> = {}
+	for (const d of days.value) m[d.date] = d
+	return m
+})
+// 余房数只在酒店房型日历里有（单间日历不下发 free）。余 >5 不显示：满屏「余12」是噪音。
+function scarce(d: DayAvailability) {
+	return !d.booked && !isPast(d.date) && d.free != null && d.free > 0 && d.free <= 5
+}
 const leading = computed(() => firstWeekday(props.month))
 const monthLabel = computed(() => {
 	const [y, m] = props.month.split('-')
@@ -130,6 +144,13 @@ function onTap(d: DayAvailability) {
 		emit('update:checkOut', '')
 		return
 	}
+	// 最少连住（后端按入住日下发 min_stay）：不足就当场拦，别等 quote/hold 才报错。
+	// 起点保留 —— 客人只是要往后再点一天，把 checkIn 清了等于让他重来。
+	const need = byDate.value[props.checkIn]?.min_stay ?? 1
+	if (range.length < need) {
+		emit('tooShort', need)
+		return
+	}
 	emit('update:checkOut', d.date)
 }
 
@@ -199,6 +220,13 @@ function shift(month: string, delta: number) {
 .ry-cal__day { font-size: $ry-font-base; color: $ry-text-primary; }
 .ry-cal__price { font-size: 18rpx; color: $ry-text-secondary; }
 .ry-cal__sold { font-size: 18rpx; color: $ry-text-placeholder; }
+.ry-cal__left {
+	position: absolute;
+	top: 2rpx;
+	right: 6rpx;
+	font-size: 16rpx;
+	color: $ry-color-primary;
+}
 .ry-cal__cell--start .ry-cal__day,
 .ry-cal__cell--end .ry-cal__day,
 .ry-cal__cell--start .ry-cal__price,

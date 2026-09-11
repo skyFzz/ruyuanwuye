@@ -47,7 +47,7 @@ onPullDownRefresh(async () => {
 })
 
 function goHome() {
-	uni.reLaunch({ url: '/pages/me/index' })
+	uni.switchTab({ url: '/pages/home/index' })
 }
 function goDetail(id: number) {
 	const room = rooms.value.find((x) => x.id === id)

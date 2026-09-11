@@ -16,6 +16,79 @@
 
 ---
 
+## [2.10.0]（versionCode 285）— 待上线
+
+**主题：把预订链恢复上线并做对。** 首页（房源入口）2.1.1 因过审驳回「页面无具体运营内容」整块下线，
+房源与图片现已就绪 → 本版恢复首页 tab，并把「房源列表 → 逐晚可订 → 选住期 → 占位(hold) → 支付 →
+库存」这条链从 mock 全量切到后端预订引擎。
+
+### 新增 (Added)
+
+**首页恢复上线**
+- 恢复 `tabBar`（首页 / 我的），启动页改回 `pages/home/index`（2.1.1 起为 `pages/me/index`）。
+  新增 tabBar 图标 `static/tabbar/{home,home-on,me,me-on}.png`（81×81，主题色 #E8713A / #8E8E93）。
+- 跳转口径同步回首页，且**全部改用 `switchTab`**（tab 页 `navigateTo`/`redirectTo` 会静默失败）：
+  `shared/stores/auth.ts`（`gotoHome` + 会话失效回退，员工分支仍 `reLaunch` 到工作台）、
+  `pages/auth/login.vue`、`pages/emp/me/index.vue`、`pages/collect/index.vue`。
+- 首页首图轮播改成**真实在售房源封面**（民宿在前、酒店补位，取前 5 张有图的），
+  删掉原 mock banner —— 那是 `picsum.photos` 随机占位图，既过不了 request 域名白名单，
+  也正是当初被驳回的「无具体运营内容」。
+
+**住期贯穿（列表 → 详情 → 下单）**
+- 新组件 `RyStayBar`（`uni_modules/ry-ui/components/RyStayBar`）：入住/退房 + 晚数 + 清除。
+  退房日最早为入住次日（0 晚住期后端一律拒）；改入住日到旧退房日之后会清掉退房日而不是留负区间。
+- 首页 / 民宿列表 / 酒店列表挂 `RyStayBar`；住期完整时才把 `check_in`/`check_out` 传给
+  `/api/browse/*`（只有一端后端解析不出区间，等于没筛），后端据此剔掉订不了的房并回填
+  该住期报价；跳详情时住期一并带走，客人不必重选。
+
+**逐晚可订展示（不再骗人）**
+- `RyCalendar`：不可订格显示**真实原因**（已订 / 维修中 / 未上架 / 无报价…，`unavailLabel`），
+  不再一律「已订」；酒店房型日历在余房 ≤5 时露出「余N」；选区不足 `min_stay` 当场拦下并
+  `@too-short` 提示（保留起点，不清空让客人重来）。
+- 相册按 `kind` 分流：`video` 走 `<video>`（原先用 `<image>` 渲染 mp4 = 一格黑框），
+  预览 `previewImage` 时把视频过滤掉并重算 `current`。
+- 详情页顶部轮播用**整册** `listing_media`（原先只读 `cover_url` → 十几张图的房间只显示一张）；
+  酒店物业本身没有相册，故拼各房型相册（每型最多 4 张）。
+
+### 变更 (Changed)
+
+- **报价一律由后端出。** 删掉客户端的 `computePrice`（逐晚价累加 + 自造连住折扣阶梯）——
+  后端没有连住折扣，前端算出来的总价低于 `hold` 真正写进订单的金额，**客人看到的价与付的价不同**
+  是最不能出的错。民宿/酒店详情页改为 `GET /api/book/quote`（与 `hold` 同一个 `QuoteStay`），
+  底栏显示「¥总价 / N晚 · 日均¥X」，报价失败就展示后端的中文原因。
+- 未定价（price ≤ 0）一律显示「**价格面议**」并禁用下单按钮，不再挂 `¥0`（列表/首页/详情/房型都改）。
+- `USE_MOCK`：`booking` 转真实；删除 `availability` 域（`/api/book/{availability,room-type-availability,quote}`
+  是 PUBLIC 端点，`bookingApi` 恒走真实后端，留个开关只会让人误以为能关）。`rooms` 仍 mock，
+  但它现在只剩 legacy `pages/room/*` 的装饰数据，不再是预订链的前置条件。
+- `pages/pay/index` 三个入口收敛并显式化：A) 详情页下单（`source=reservation&room=|room_type=`，
+  会 `hold`）；B) 我的订单「去支付」（`source=reservation&res_no=`，**不重复 hold**）；C) 房租账单（`bill_id`）。
+  hold 成功后显示**锁定倒计时**（读后端 `hold_expires_at`，不硬编码 `BOOK_HOLD_MINUTES`）；
+  服务端金额与报价差 ≥0.01 时弹「金额已更新」并中止支付，不静默按新价扣款。
+- 我的订单：列表与详情对 `held` 订单给出「去支付 ¥应付」，详情增「已付」行与「取消预订」。
+  原先 `held` 订单在客户端没有任何入口 —— 只能等它静默过期，房间白锁一场。
+
+### 修复 (Fixed)
+
+- **酒店下单把 `room_type_id` 当 `room_id` 传给 `/api/book/hold`**（`pages/hotel/detail.vue`）。
+  酒店是房型粒度、派房必须在服务端：轻则 404，重则订到一间与展示房型/价格都不同的房。现传 `room_type`。
+- 酒店详情换房型时若日期未变（沿用列表页带来的住期），`watch([checkIn, checkOut])` 不触发 →
+  报价停留在 `null`，下单按钮点不动。抽出 `refreshQuote()` 并在 `pick()` 末尾显式调用，
+  同时对「房型 + 两个日期」做迟到响应守卫，避免旧报价盖掉新选择。
+- `RyPropertyForm` 的「对客形态」picker 缺 `listingIdx`，`:value` 是 `undefined` →
+  编辑已有楼房时滚轮永远停在第一项，顺手一划就把 `listing_mode` 改成别的业务线。
+  而 `listing_mode` 决定这栋楼在 `/api/browse/*` 里归到民宿/酒店/长租哪条线，改错等于房源整条消失。
+- 起价不再取 `days[0].price`：月初已被订/未定价时会显示 ¥0，改取第一个真能卖的晚（`firstSellablePrice`）。
+
+### 后端依赖
+
+均已实现，无待办：`GET /api/browse/*`（含 `check_in/check_out` → `stay_total`/`stay_nights`/`free_rooms`）、
+`GET /api/book/availability`、`GET /api/book/room-type-availability`、`GET /api/book/quote`、
+`POST /api/book/{hold,cancel}`、`GET /api/my/reservations[/{no}]`、`POST /api/pay`。
+⚠️ 生产库 `prop_.listing_media` 为空（2612 张旧照片在 `prop_.room_image`）→ 部署后需跑
+`POST /api/legacy-photos/import-all`，否则房源无图，仍会踩「无具体运营内容」。
+
+---
+
 ## [2.9.0]（versionCode 284）— 待上线
 
 ### 新增 (Added)

@@ -5,10 +5,12 @@
 			<RyIcon name="search" :size="30" color="#636366" />
 			<input v-model="kw" class="hl__search-input" placeholder="城市 / 酒店名" placeholder-class="hl__ph" confirm-type="search" @confirm="load" />
 		</view>
+		<!-- 住期：带上后后端剔掉这几晚 0 空房的物业，并回填余房数与该住期报价 -->
+		<RyStayBar v-model:check-in="checkIn" v-model:check-out="checkOut" @change="load" />
 
 		<scroll-view scroll-y class="hl__scroll">
 			<RyListSkeleton v-if="loading" :rows="3" />
-			<RyEmpty v-else-if="items.length === 0" text="暂无酒店" />
+			<RyEmpty v-else-if="items.length === 0" :text="nights > 0 ? '所选日期暂无可订酒店' : '暂无酒店'" />
 			<!-- booking 式：横向物业卡（整栋，从¥起，房型数）-->
 			<view v-for="it in items" :key="it.id" class="hl__card" hover-class="hl__card--hover" @tap="go(it.id)">
 				<image :src="it.cover" mode="aspectFill" class="hl__cover" />
@@ -20,10 +22,13 @@
 					<text class="hl__meta">{{ it.district }}{{ it.subdistrict ? ' · ' + it.subdistrict : '' }}</text>
 					<view class="hl__row2">
 						<text v-if="it.rating" class="hl__rating">{{ it.rating }} 分 · {{ it.review_num }} 评价</text>
-						<text class="hl__types">{{ it.room_type_count }} 个房型</text>
+						<text class="hl__types">{{ it.room_type_count }} 个房型{{ it.free_rooms != null ? ' · 余' + it.free_rooms + '间' : '' }}</text>
 					</view>
 					<view class="hl__row3">
-						<text class="hl__from">¥{{ it.from_price }} <text class="hl__unit">起/晚</text></text>
+						<!-- 选了住期就挂这段日期最便宜的可订总价（后端报的），否则挂起价；未定价显示面议 -->
+						<text v-if="it.stay_total != null && it.stay_total > 0" class="hl__from">¥{{ it.stay_total }} <text class="hl__unit">/{{ it.stay_nights || nights }}晚起</text></text>
+						<text v-else-if="it.from_price > 0" class="hl__from">¥{{ it.from_price }} <text class="hl__unit">起/晚</text></text>
+						<text v-else class="hl__ask">价格面议</text>
 						<text class="hl__cta">订房</text>
 					</view>
 				</view>
@@ -33,28 +38,40 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { listingApi } from '@/shared/api/listing.api'
+import { daysBetween } from '@/shared/utils/date'
 import { detailPath, type HotelListItem } from '@/shared/types/listing'
 
 const items = ref<HotelListItem[]>([])
 const loading = ref(false)
 const kw = ref('')
+const checkIn = ref('')
+const checkOut = ref('')
+const nights = computed(() => (checkIn.value && checkOut.value ? daysBetween(checkIn.value, checkOut.value) : 0))
 
 async function load() {
 	loading.value = true
 	try {
-		items.value = await listingApi.hotelList({ keyword: kw.value })
+		items.value = await listingApi.hotelList({
+			keyword: kw.value,
+			...(nights.value > 0 ? { check_in: checkIn.value, check_out: checkOut.value } : {}),
+		})
 	} catch (e: any) {
 		uni.showToast({ title: e?.message || '加载失败', icon: 'none' })
 	} finally {
 		loading.value = false
 	}
 }
-onLoad(() => load())
+onLoad((q) => {
+	checkIn.value = q?.check_in || ''
+	checkOut.value = q?.check_out || ''
+	load()
+})
 function go(id: number) {
-	uni.navigateTo({ url: detailPath('hotel', id) })
+	const q = nights.value > 0 ? `&check_in=${checkIn.value}&check_out=${checkOut.value}` : ''
+	uni.navigateTo({ url: detailPath('hotel', id) + q })
 }
 </script>
 
@@ -78,5 +95,6 @@ function go(id: number) {
 .hl__row3 { display: flex; justify-content: space-between; align-items: center; margin-top: auto; }
 .hl__from { color: $ry-color-primary; font-size: $ry-font-lg; font-weight: 700; }
 .hl__unit { font-size: $ry-font-sm; font-weight: 400; color: $ry-text-secondary; }
+.hl__ask { color: $ry-text-secondary; font-size: $ry-font-base; font-weight: 600; }
 .hl__cta { background: $ry-color-primary; color: #fff; font-size: $ry-font-sm; padding: 8rpx 28rpx; border-radius: 999rpx; }
 </style>

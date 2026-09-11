@@ -99,7 +99,9 @@ export const EP = {
 	favorite: (roomId: number | string) => `/api/favorites/${roomId}`,
 
 	// ── 预订（客户自助 book_ + 员工查看 reservations）──
-	bookAvailability: '/api/book/availability',
+	bookAvailability: '/api/book/availability', // 单间逐晚（民宿/出租）
+	bookTypeAvailability: '/api/book/room-type-availability', // 房型逐晚余房（酒店）
+	bookQuote: '/api/book/quote', // 下单前报价：能不能订 + 多少钱（与 hold 同源）
 	bookHold: '/api/book/hold',
 	bookConfirm: '/api/book/confirm',
 	bookCancel: '/api/book/cancel',

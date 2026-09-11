@@ -19,6 +19,7 @@ import type {
 	BackendUnitDetail,
 	BackendPropertyDetail,
 	BackendRoomTypeDetail,
+	BackendMedia,
 	BizLine,
 } from '../types/listing'
 
@@ -46,10 +47,16 @@ function layoutOf(bedrooms?: number | null, livingRooms?: number | null): string
 	if (!bedrooms && !livingRooms) return ''
 	return `${bedrooms ?? 0}室${livingRooms ? livingRooms + '厅' : ''}`
 }
-// 单张封面 → images[]（详情图集；后端暂只给封面，无多图）。
-function coverImages(url?: string): Media[] {
-	const src = mediaUrl(url || '')
-	return src ? [{ src }] : []
+// 后端相册 → 页面 images[]。**优先用整册**，只有相册为空时才退回封面：
+// 后端 detail 一直下发 images[]（prop_.listing_media 整册，含视频），旧实现只读
+// cover_url，于是详情页轮播永远只有一张图，而房间明明有十几张。
+function galleryOf(images?: BackendMedia[], coverURL?: string): Media[] {
+	const out = (images ?? [])
+		.filter((m) => !!m.src)
+		.map((m) => ({ src: mediaUrl(m.src), kind: m.kind, mime: m.mime }))
+	if (out.length) return out
+	const src = mediaUrl(coverURL || '')
+	return src ? [{ src, kind: 'photo' as const }] : []
 }
 
 export interface ListingQuery {
@@ -57,6 +64,10 @@ export interface ListingQuery {
 	district_id?: number
 	price_min?: number
 	price_max?: number
+	// 住期（民宿/酒店）。带上后，后端按预订引擎筛掉这几晚订不了的房，并回填
+	// stay_total/stay_nights（民宿）、free_rooms/stay_total（酒店）。
+	check_in?: string
+	check_out?: string
 }
 
 // ListingQuery → 后端 /api/browse/* 查询参数（键名对齐 handler.filterFrom）。
@@ -66,6 +77,11 @@ function browseParams(q: ListingQuery): Record<string, unknown> {
 	if (q.district_id) p.district = q.district_id
 	if (q.price_min != null) p.price_min = q.price_min
 	if (q.price_max != null) p.price_max = q.price_max
+	// filterFrom 同时收 in/out 与 check_in/check_out；两个都传只会解析到同一个值。
+	if (q.check_in && q.check_out) {
+		p.check_in = q.check_in
+		p.check_out = q.check_out
+	}
 	return p
 }
 
@@ -119,10 +135,10 @@ export const listingApi = {
 		if (isMock('listings')) return delay(m.saleDetail(id))
 		return unitToSaleDetail(await http.get<BackendUnitDetail>(EP.browseSaleDetail(id), undefined, false))
 	},
-
-	// ── 可订日历（民宿 / 酒店房型）—— 传入日均价，合成逐日价与折扣 ──
-	availability: (basePrice: number, month?: string) => delay(m.availability(basePrice, month)),
 }
+// 可订日历不在本模块：房源浏览是「看」，可订/报价是预订引擎的事。日历一律走
+// bookingApi.monthAvailability / monthTypeAvailability（真实 book_ 三源可订），
+// 原来这里那个「按日均价合成逐日价 + 连住折扣」的 mock 会挂出后端根本不认的总价。
 
 // ── 后端卡 → 页面展示项映射。UnitCard 现带房型详情（omitempty），未填字段缺省，
 //    列表页均以 v-if 兜底不显示。──
@@ -141,6 +157,10 @@ function unitToMinsu(c: BackendUnitCard): MinsuListItem {
 		rating: c.rating ?? undefined,
 		tags: (c.amenities ?? []).slice(0, 3).map((x) => AMENITY_LABEL[x] ?? x),
 		instant_book: c.status === 'available',
+		// 带住期查询时后端回填的**这段日期的真实报价**。原封不动往上传，页面据此显示
+		// 「N 晚 ¥总价」而不是日均价 —— 卡片上的价必须是下单会认的价。
+		stay_total: c.stay_total,
+		stay_nights: c.stay_nights,
 	}
 }
 function unitToRent(c: BackendUnitCard): RentListItem {
@@ -179,6 +199,9 @@ function propToHotel(c: BackendPropertyCard): HotelListItem {
 		address: c.address,
 		from_price: c.from_price,
 		room_type_count: c.room_type_count,
+		// 带住期查询：后端已把 0 空房的物业整条剔掉，free_rooms 是这几晚真空着的房间数。
+		free_rooms: c.free_rooms,
+		stay_total: c.stay_total,
 	}
 }
 
@@ -190,7 +213,7 @@ function unitToMinsuDetail(d: BackendUnitDetail): MinsuDetail {
 		title: d.title,
 		address: d.address,
 		district: d.district,
-		images: coverImages(d.cover_url),
+		images: galleryOf(d.images, d.cover_url),
 		desc: d.description || undefined,
 		day_price: d.price,
 		bedrooms: d.bedrooms ?? 0,
@@ -210,7 +233,7 @@ function unitToRentDetail(d: BackendUnitDetail): RentDetail {
 		title: d.title,
 		address: d.address,
 		district: d.district,
-		images: coverImages(d.cover_url),
+		images: galleryOf(d.images, d.cover_url),
 		desc: d.description || undefined,
 		month_price: d.price,
 		layout: layoutOf(d.bedrooms, d.living_rooms),
@@ -225,7 +248,7 @@ function unitToSaleDetail(d: BackendUnitDetail): SaleDetail {
 		title: d.title,
 		address: d.address,
 		district: d.district,
-		images: coverImages(d.cover_url),
+		images: galleryOf(d.images, d.cover_url),
 		desc: d.description || undefined,
 		total_price: d.price,
 		area: d.area_sqm ?? 0,
@@ -242,21 +265,26 @@ function rtToHotelRoomType(rt: BackendRoomTypeDetail): HotelRoomType {
 		bed: rt.beds ? `${rt.beds} 张床` : undefined,
 		amenities: (rt.amenities ?? []).map((x) => AMENITY_LABEL[x] ?? x),
 		cover: mediaUrl(rt.cover_url || ''),
+		images: galleryOf(rt.images, rt.cover_url),
 	}
 }
 function propToHotelDetail(d: BackendPropertyDetail): HotelDetail {
-	const first = d.room_types[0]
+	const types = d.room_types ?? []
+	const first = types[0]
 	return {
 		line: 'hotel',
 		id: d.property_id,
 		title: d.name,
 		address: d.address,
 		district: d.district,
-		images: coverImages(first?.cover_url),
+		// 物业没有自己的相册（listing_media 只挂房型/房间），所以顶部轮播 = 各房型相册拼起来，
+		// 每型最多取 4 张，避免一栋楼几十张图把轮播撑爆。只取首型封面会让 6 个房型的酒店
+		// 详情页只有一张图。
+		images: types.flatMap((rt) => galleryOf(rt.images, rt.cover_url).slice(0, 4)),
 		rating: first?.rating ?? undefined,
 		check_in: first?.check_in_time || undefined,
 		check_out: first?.check_out_time || undefined,
-		room_types: d.room_types.map(rtToHotelRoomType),
+		room_types: types.map(rtToHotelRoomType),
 	}
 }
 

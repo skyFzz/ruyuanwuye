@@ -79,8 +79,8 @@ function go(url: string) {
 // 切换回客户端视图（不登出员工会话；员工 token 仍保留，可再从「我的-员工登录」回来）
 function backToCustomer() {
 	auth.switchRole('customer')
-	// 首页暂下线（房源上传中）→ 切回客户端落到「我的」。
-	uni.reLaunch({ url: '/pages/me/index' })
+	// 切回客户端 = 落到客户首页 tab（tab 页必须 switchTab）。
+	uni.switchTab({ url: '/pages/home/index' })
 }
 function onLogout() {
 	uni.showModal({

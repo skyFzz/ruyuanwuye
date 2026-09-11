@@ -165,14 +165,15 @@ export const useAuthStore = defineStore('auth', {
 				setToken(this.token)
 				uni.reLaunch({ url: '/pages/emp/login/index' })
 			} else {
-				// 首页暂下线（房源上传中）→ 客户登录后落到「我的」。
-				uni.reLaunch({ url: '/pages/me/index' })
+				// 客户会话失效 → 回首页 tab（公开页，未登录也能看房源，不强推登录页）。
+				uni.switchTab({ url: '/pages/home/index' })
 			}
 		},
 
 		gotoHome(role: AppRole) {
-			// 首页暂下线 → 客户端主页改为「我的」（房源就绪后恢复 /pages/home/index）。
-			uni.reLaunch({ url: role === 'employee' ? '/pages/emp/workbench/index' : '/pages/me/index' })
+			// 客户首页是 tabBar 页（v2.10 恢复）→ 只能 switchTab；员工工作台不是 tab，仍走 reLaunch。
+			if (role === 'employee') uni.reLaunch({ url: '/pages/emp/workbench/index' })
+			else uni.switchTab({ url: '/pages/home/index' })
 		},
 	},
 })

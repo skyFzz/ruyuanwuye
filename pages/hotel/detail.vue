@@ -5,9 +5,11 @@
 		</RyNavBar>
 
 		<scroll-view v-if="detail" scroll-y class="hd__scroll">
-			<swiper class="hd__gallery" circular indicator-dots indicator-active-color="#E8713A">
-				<swiper-item v-for="(m, i) in detail.images" :key="i" @tap="preview(i)">
-					<image :src="m.src" mode="aspectFill" class="hd__gallery-img" />
+			<swiper v-if="detail.images.length" class="hd__gallery" circular indicator-dots indicator-active-color="#E8713A">
+				<swiper-item v-for="(m, i) in detail.images" :key="i">
+					<!-- 相册里混着看房视频（后端 kind='video'）：<image> 渲染 mp4 只会是一格黑框 -->
+					<video v-if="isVideo(m)" :src="m.src" class="hd__gallery-img" object-fit="contain" :show-fullscreen-btn="true" />
+					<image v-else :src="m.src" mode="aspectFill" class="hd__gallery-img" @tap="preview(i)" />
 				</swiper-item>
 			</swiper>
 
@@ -46,16 +48,21 @@
 					<image :src="rt.cover" mode="aspectFill" class="hd__rt-cover" />
 					<view class="hd__rt-info">
 						<text class="hd__rt-name">{{ rt.name }}</text>
-						<text class="hd__rt-spec">{{ rt.bed }} · {{ rt.area }}㎡ · 可住{{ rt.capacity }}人</text>
+						<text class="hd__rt-spec">{{ specOf(rt) }}</text>
 						<view class="hd__rt-amen">
 							<text v-for="a in rt.amenities" :key="a" class="hd__rt-tag">{{ a }}</text>
 						</view>
 						<view class="hd__rt-foot">
 							<view class="hd__rt-price">
-								<text class="hd__rt-num">¥{{ rt.price }}</text><text class="hd__rt-unit">/晚</text>
+								<!-- 未定价的房型不能挂 ¥0：显示「面议」，并且不给下单入口（后端也会以
+									 unpriced 拒单，先在这里说清楚） -->
+								<template v-if="rt.price > 0">
+									<text class="hd__rt-num">¥{{ rt.price }}</text><text class="hd__rt-unit">/晚</text>
+								</template>
+								<text v-else class="hd__rt-ask">价格面议</text>
 								<text v-if="rt.stock != null" class="hd__rt-stock">{{ rt.stock > 0 ? '仅剩 ' + rt.stock + ' 间' : '售罄' }}</text>
 							</view>
-							<button class="hd__rt-cta" :disabled="rt.stock === 0" @tap="pick(rt)">订房</button>
+							<button class="hd__rt-cta" :disabled="rt.price <= 0" @tap="pick(rt)">订房</button>
 						</view>
 					</view>
 				</view>
@@ -74,16 +81,18 @@
 				</view>
 				<RyListSkeleton v-if="avLoading" :rows="1" />
 				<RyCalendar v-else :availability="av" :check-in="checkIn" :check-out="checkOut" :month="month"
-					@update:check-in="checkIn = $event" @update:check-out="checkOut = $event" @update:month="onMonth" @pick-booked="onPickBooked" />
+					@update:check-in="checkIn = $event" @update:check-out="checkOut = $event" @update:month="onMonth"
+					@pick-booked="onPickBooked" @too-short="onTooShort" />
+				<text v-if="quoteErr" class="hd__sheet-err">{{ quoteErr }}</text>
 				<view class="hd__sheet-bar">
 					<view class="hd__sheet-info">
-						<template v-if="price">
-							<text class="hd__sheet-total">¥{{ money(price.total) }}</text>
-							<text class="hd__sheet-hint">{{ price.nights }}晚 · 日均¥{{ money(price.perNightAvg) }}</text>
+						<template v-if="quote">
+							<text class="hd__sheet-total">¥{{ money(quote.total) }}</text>
+							<text class="hd__sheet-hint">{{ quote.nights }}晚 · 日均¥{{ money(quote.avg_night) }}</text>
 						</template>
-						<text v-else class="hd__sheet-hint">请选择入住与退房日期</text>
+						<text v-else class="hd__sheet-hint">{{ quoting ? '报价中…' : '请选择入住与退房日期' }}</text>
 					</view>
-					<button class="hd__sheet-cta" @tap="book">确认预订</button>
+					<button class="hd__sheet-cta" :disabled="quoting" @tap="book">确认预订</button>
 				</view>
 			</view>
 		</view>
@@ -91,17 +100,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { listingApi } from '@/shared/api/listing.api'
+import { bookingApi } from '@/shared/api/booking.api'
 import { miscApi } from '@/shared/api/customer.api'
 import { useLocation, type LatLng } from '@/shared/composables/useLocation'
 import { requireAuthed } from '@/shared/composables/useAuthGuard'
 import { formatMoney } from '@/shared/utils/format'
-import { computePrice, type PriceResult } from '@/shared/utils/pricing'
 import { ym } from '@/shared/utils/date'
-import type { HotelDetail, HotelRoomType } from '@/shared/types/listing'
-import type { AvailabilityResp, DayAvailability } from '@/shared/types/booking'
+import type { HotelDetail, HotelRoomType, Media } from '@/shared/types/listing'
+import type { AvailabilityResp, Quote } from '@/shared/types/booking'
 
 const detail = ref<HotelDetail | null>(null)
 const id = ref(0)
@@ -118,7 +127,13 @@ const avLoading = ref(false)
 const month = ref(ym(new Date()))
 const checkIn = ref('')
 const checkOut = ref('')
-const dayMap = ref<Record<string, DayAvailability>>({})
+// 报价由后端出（与 hold 同源）。酒店按**房型**报价，服务端派房。
+const quote = ref<Quote | null>(null)
+const quoting = ref(false)
+const quoteErr = ref('')
+// 从列表页带过来的住期（整栋筛选用的那一段），打开房型弹层时预选。
+const stayIn = ref('')
+const stayOut = ref('')
 
 const address = computed(() => {
 	const d = detail.value
@@ -126,13 +141,21 @@ const address = computed(() => {
 	const region = [d.district, d.subdistrict].filter(Boolean).join(' · ')
 	return d.address ? (region ? `${region} · ${d.address}` : d.address) : region
 })
-const price = computed<PriceResult | null>(() => {
-	if (!av.value || !checkIn.value || !checkOut.value) return null
-	return computePrice(checkIn.value, checkOut.value, dayMap.value, av.value.discount)
-})
+function isVideo(m: Media) {
+	return m.kind === 'video' || (m.mime || '').indexOf('video/') === 0
+}
+// 规格行：后端未填的字段直接省掉，别渲染成「undefined · undefined㎡」。
+function specOf(rt: HotelRoomType): string {
+	return [rt.bed, rt.area ? rt.area + '㎡' : '', rt.capacity ? `可住${rt.capacity}人` : '']
+		.filter(Boolean)
+		.join(' · ')
+}
 
 onLoad(async (opts) => {
 	id.value = Number(opts?.id || 0)
+	// 列表页带过来的住期：选房型时直接预选，省得客人在弹层里再点一遍。
+	stayIn.value = opts?.check_in || ''
+	stayOut.value = opts?.check_out || ''
 	try {
 		detail.value = await listingApi.hotelDetail(id.value)
 		resolveLocation()
@@ -142,12 +165,16 @@ onLoad(async (opts) => {
 })
 
 async function pick(rt: HotelRoomType) {
-	if (rt.stock === 0) return
+	if (rt.price <= 0) return
 	picked.value = rt
-	checkIn.value = ''
-	checkOut.value = ''
-	dayMap.value = {}
+	quote.value = null
+	quoteErr.value = ''
+	// 预选列表页的住期（有则用），否则清空让客人自己选。
+	checkIn.value = stayIn.value
+	checkOut.value = stayOut.value
+	month.value = (stayIn.value || ym(new Date())).slice(0, 7)
 	await loadAv()
+	await refreshQuote()
 }
 function closeSheet() {
 	picked.value = null
@@ -156,9 +183,10 @@ async function loadAv() {
 	if (!picked.value) return
 	avLoading.value = true
 	try {
-		const r = await listingApi.availability(picked.value.price, month.value)
-		av.value = r
-		for (const d of r.days) dayMap.value[d.date] = d
+		// 酒店是**房型**粒度：日历给的是每晚余房数（free/total），房间由服务端在 hold 时派。
+		av.value = await bookingApi.monthTypeAvailability(picked.value.id, month.value)
+	} catch (e: any) {
+		uni.showToast({ title: e?.message || '可订日期加载失败', icon: 'none' })
 	} finally {
 		avLoading.value = false
 	}
@@ -168,8 +196,35 @@ function onMonth(m: string) {
 	loadAv()
 }
 function onPickBooked() {
-	uni.showToast({ title: '所选日期含已订，请重选', icon: 'none' })
+	uni.showToast({ title: '所选日期含满房的晚，请重选', icon: 'none' })
 }
+function onTooShort(minStay: number) {
+	uni.showToast({ title: `该入住日最少连住 ${minStay} 晚`, icon: 'none' })
+}
+
+// 向后端要报价（按 room_type）。改动任一端先清旧报价。
+async function refreshQuote() {
+	quote.value = null
+	quoteErr.value = ''
+	if (!checkIn.value || !checkOut.value || !picked.value) return
+	quoting.value = true
+	const rtId = picked.value.id
+	const ci = checkIn.value
+	const co = checkOut.value
+	try {
+		const q = await bookingApi.quote({ roomType: rtId, checkIn: ci, checkOut: co })
+		// 弹层可能已切到别的房型/改了日期/关掉：迟到的报价不许覆盖当前状态。
+		if (picked.value?.id === rtId && checkIn.value === ci && checkOut.value === co) quote.value = q
+	} catch (e: any) {
+		if (picked.value?.id === rtId && checkIn.value === ci && checkOut.value === co) {
+			quoteErr.value = e?.message || '该住期暂不可订'
+		}
+	} finally {
+		quoting.value = false
+	}
+}
+// 换房型时日期常常没变（沿用列表页带来的住期），光靠 watch 不会触发 —— pick() 里显式再报一次。
+watch([checkIn, checkOut], () => refreshQuote())
 
 async function resolveLocation() {
 	if (!address.value) return
@@ -187,31 +242,37 @@ function openLocation() {
 
 function preview(i: number) {
 	if (!detail.value) return
-	uni.previewImage({ current: i, urls: detail.value.images.map((m) => m.src) })
+	const photos = detail.value.images.filter((m) => !isVideo(m)).map((m) => m.src)
+	const cur = photos.indexOf(detail.value.images[i]?.src)
+	uni.previewImage({ current: cur < 0 ? 0 : cur, urls: photos })
 }
 function onShare() {
 	miscApi.shareEvent({ content_type: 'Room', content_id: id.value, page: 'pages/hotel/detail' })
 	uni.showToast({ title: '点击右上角分享', icon: 'none' })
 }
 async function book() {
-	if (!price.value) {
+	if (quoting.value) return
+	if (!checkIn.value || !checkOut.value) {
 		uni.showToast({ title: '请先选择入住和退房日期', icon: 'none' })
 		return
 	}
-	if (price.value.bookedHit) {
-		uni.showToast({ title: '所选日期含已订，请重选', icon: 'none' })
+	if (!quote.value) {
+		uni.showToast({ title: quoteErr.value || '该住期暂不可订，请重选', icon: 'none' })
 		return
 	}
 	// 预订前必须已登录 + 已实名（否则引导去登录/实名）。
 	if (!detail.value || !picked.value || !(await requireAuthed())) return
 	const title = `${detail.value.title} · ${picked.value.name}`
+	// ⚠️ 传 room_type（不是 room_id）：picked.id 是 **room_type_id**，派房必须在服务端。
+	// 旧代码把它当 room_id 传给 hold，等于让客户端指定房间号 —— 要么 404，要么订到
+	// 一个和展示的房型/价格都不同的房间。
 	const q = [
-		`room_id=${picked.value.id}`,
+		`room_type=${picked.value.id}`,
 		`title=${encodeURIComponent(title)}`,
-		`check_in=${checkIn.value}`,
-		`check_out=${checkOut.value}`,
-		`nights=${price.value.nights}`,
-		`amount=${price.value.total}`,
+		`check_in=${quote.value.check_in}`,
+		`check_out=${quote.value.check_out}`,
+		`nights=${quote.value.nights}`,
+		`amount=${quote.value.total}`,
 	].join('&')
 	uni.navigateTo({ url: `/pages/pay/index?source=reservation&${q}` })
 }
@@ -250,6 +311,7 @@ async function book() {
 .hd__rt-num { color: $ry-color-primary; font-size: $ry-font-lg; font-weight: 700; }
 .hd__rt-unit { font-size: $ry-font-sm; color: $ry-text-secondary; }
 .hd__rt-stock { font-size: 20rpx; color: $ry-color-warning; }
+.hd__rt-ask { font-size: $ry-font-base; font-weight: 600; color: $ry-text-secondary; }
 .hd__rt-cta { background: $ry-color-primary; color: #fff; font-size: $ry-font-sm; height: 60rpx; line-height: 60rpx; padding: 0 $ry-space-md; border-radius: 999rpx; &::after { border: none; } &[disabled] { opacity: 0.45; } }
 .hd__desc { font-size: $ry-font-base; color: $ry-text-secondary; line-height: 1.8; }
 /* 下单弹层 */
@@ -262,5 +324,6 @@ async function book() {
 .hd__sheet-info { flex: 1; }
 .hd__sheet-total { color: $ry-color-primary; font-size: 36rpx; font-weight: 700; }
 .hd__sheet-hint { display: block; font-size: $ry-font-sm; color: $ry-text-secondary; }
+.hd__sheet-err { display: block; font-size: $ry-font-sm; color: $ry-color-warning; padding: $ry-space-xs $ry-space-sm 0; }
 .hd__sheet-cta { background: $ry-color-primary; color: #fff; height: 88rpx; line-height: 88rpx; padding: 0 $ry-space-lg; border-radius: 999rpx; font-size: $ry-font-lg; &::after { border: none; } }
 </style>

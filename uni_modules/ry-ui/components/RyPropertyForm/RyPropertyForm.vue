@@ -111,6 +111,11 @@ const f = reactive<PropertyInput>({
 	operator_entity_id: s?.operator_entity_id ?? null,
 })
 
+// 对客形态选中项。缺了它 picker 的 :value 是 undefined —— 编辑已有楼房时滚轮永远停在第一项，
+// 顺手一划就把 listing_mode 改成了别的业务线。listing_mode 决定这栋楼在 /api/browse/* 里
+// 归到民宿/酒店/长租哪条线，改错等于房源从客户端整条消失。
+const listingIdx = computed(() => Math.max(0, listingOpts.findIndex((x) => x.value === f.listing_mode)))
+
 // 项目下拉（新建时选项目；编辑固定）
 const projects = ref<ProjectLookup[]>([])
 const projectNames = computed(() => projects.value.map((p) => p.name))

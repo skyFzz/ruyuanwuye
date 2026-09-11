@@ -2,7 +2,7 @@ import { http } from './client'
 import { EP } from './endpoints'
 import { isMock } from './config'
 import { mockRooms, mockFavorites } from '../mock/handlers'
-import { monthDates, shiftMonth } from '../utils/date'
+import { bookingApi } from './booking.api'
 import type {
 	AreaNode,
 	Banner,
@@ -13,14 +13,7 @@ import type {
 	RoomListResp,
 	RoomQuery,
 } from '../types/room'
-import type { AvailabilityResp, AvailNight } from '../types/booking'
-
-// 无折扣阶梯（真实后端逐晚定价，不含 discount）；日历组件需要该结构。
-const NO_DISCOUNT = {
-	day: { min_nights: 1, multiplier: 1 },
-	week: { min_nights: 7, multiplier: 1 },
-	month: { min_nights: 30, multiplier: 1 },
-}
+import type { AvailabilityResp } from '../types/booking'
 
 export const roomApi = {
 	banner: () => (isMock('rooms') ? mockRooms.banner() : http.get<Banner[]>(EP.homeBanner)),
@@ -35,27 +28,14 @@ export const roomApi = {
 	detail: (id: number) =>
 		isMock('rooms') ? mockRooms.detail(id) : http.get<RoomDetail>(EP.room(id)),
 
-	// 按月可订日历。mock → 合成结构；真实 → 调 book_ 逐晚可订区间并适配为月结构。
-	// 注：可订按 ROOM id 查，而房源列表/详情目前仍是 mock（无 /api/rooms），mock room id
-	//   无法喂给真实 /api/book/availability，故可订随 rooms 域（保持与所看房源一致），
-	//   待真实房源列表端点就绪后，rooms 与 availability 一起转真实。
+	// 按月可订日历（legacy pages/room/* 用）。**仍按 rooms 域判定**，不是笔误：这条链上的
+	// room id 来自 mockRooms.list（无 /api/rooms 真实列表端点），拿 mock id 去打真实
+	// /api/book/availability 只会得到空日历。真实业务线页面（pages/{minsu,hotel}/detail）
+	// 走的是 /api/browse/* 的真实 room_id/room_type_id + bookingApi.monthAvailability。
 	availability: async (id: number, month?: string): Promise<AvailabilityResp> => {
 		const m = month || new Date().toISOString().slice(0, 7)
 		if (isMock('rooms')) return mockRooms.availability(id, m)
-		// 真实：GET /api/book/availability?room=&from=&to=（to 为下月一号，右开区间）
-		const days = monthDates(m)
-		const from = days[0]
-		const to = shiftMonth(m, 1) + '-01'
-		const nights = (await http.get<AvailNight[]>(EP.bookAvailability, { room: id, from, to })) || []
-		const base = nights.length ? nights[0].price : 0
-		return {
-			room_id: id,
-			title: '',
-			base_day_price: base,
-			month: m,
-			days: nights.map((n) => ({ date: n.date, price: n.price, booked: !n.available })),
-			discount: NO_DISCOUNT,
-		}
+		return bookingApi.monthAvailability(id, m)
 	},
 }
 

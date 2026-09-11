@@ -56,8 +56,9 @@ export const WX_TMPL = {
 // 后端现状（已核对源码）：
 //  • auth：/api/auth/wechat 已建（code2session→静默建号→会话）。需后端配 WECHAT_MINI_APPID/SECRET，
 //    且需真实微信登录态（真机；devtools 需已扫码登录）。→ 真机联调时置 false。
-//  • booking：/api/book/availability|hold 已建（真实两步：hold→支付，回调自动 held→confirmed）。
-//    room.api.availability + pay 页已适配。→ 与 auth 一起置 false。
+//  • booking：/api/book/hold 已建（真实两步：hold→支付，回调自动 held→confirmed）。
+//    逐晚可订/余房/报价（/api/book/{availability,room-type-availability,quote}）是 PUBLIC 端点，
+//    **不受任何 mock 开关控制**——bookingApi 恒走真实后端，故 MockDomain 里没有 availability。
 //  • payment：/api/pay（丰付网关，jsapi/linkpay）+ /api/pay/{sn}/status 已建。后端需配 PAY_MERCHANTS，
 //    且 jsapi 收银台**仅真机**可唤起（模拟器不弹窗）。→ 与 auth/booking 一起置 false。
 //  • messages / support、lease-sign：已建。
@@ -75,11 +76,10 @@ export const WX_TMPL = {
 //  真机联调 + 后端已配置时，把这里改 true 即可整批切换「已就绪」的域。
 export const REAL_BACKEND = true
 
-// 依赖链（关键）：booking / payment / availability 都需要一个**真实 room id**，而房源
-//  列表/详情目前仍是 mock（后端只有 /api/book/properties 物业树，没有客户端 /api/rooms
-//  列表 + 首页/banner/价格/封面）。用 mock room id 去打真实 /api/book/hold 必然对不上。
-//  因此「预订链」不能在 rooms 仍 mock 时单独转真实——它们随 rooms 一起转。
-//  可独立转真实的只有：auth（登录）、messages（客服会话，不依赖房源）。
+// 依赖链（关键）：booking / payment 需要**真实 room id / room_type id**。这条前置条件已满足：
+//  listings 走 /api/browse/*（下发真实 room_id、真实 room_type_id），所以下单链一并转真实。
+//  仍留 mock 的 rooms 域只剩「首页装饰」（banner/分类/地铁/旧 /api/rooms 列表），后端确实没有
+//  这些端点，且与下单链无关——它不再是预订链的前置条件。
 export const USE_MOCK: { all: boolean } & Partial<Record<MockDomain, boolean>> = {
 	all: true,
 	// —— 可独立转真实（不依赖 mock 房源）——
@@ -93,13 +93,18 @@ export const USE_MOCK: { all: boolean } & Partial<Record<MockDomain, boolean>> =
 	// PUBLIC 无鉴权 → 不依赖真实登录/appid，可独立于总闸转真实（这正是单列本域的原因）。
 	// 置 false = 走真实后端；前提：① 后端在 BASE_URL 可达（devtools 关闭「合法域名校验」）；
 	// ② 房源/房型已标 is_listed（出售还需 sale_.listing 行），否则真实返回空 → 页面「暂无」。
-	// 注意：后端仍无「详情」端点，listingApi.*Detail 恒 mock（见 listing.api.ts）。
+	// 详情端点（GET /api/browse/{line}/{id}）后端 v1.42+ 也已就绪，与列表同档走真实。
 	listings: false,
-	// —— 预订链：随 rooms 一起转真实（现恒 mock，等真实房源列表端点）——
-	rooms: true, // ⚠️ 无 /api/rooms 首页 banner/分类/地铁，仅 /api/browse/* + /api/book/properties
-	availability: true, // room.api 用 isMock('rooms') 判定
-	booking: true, // /api/book/hold 需真实 room id → 等 rooms 真实
-	payment: true, // 短租预订收款绑定真实 reservation → 等 booking 真实（房租缴费不看此开关）
+	// —— 预订链（v2.10 起转真实）——
+	// 首页装饰（banner/分类/地铁/旧 /api/rooms 列表）后端确实没有 → 只有这一域留 mock。
+	// ⚠️ 别再把 availability/booking 挂到本域上：它们已按各自的域判定。
+	rooms: true,
+	// 下单：POST /api/book/hold（RequireAuth，room|room_type 二选一，服务端派房+报价）。
+	// 需真实登录态（会话推导 customer_id）→ 依赖 auth，已随总闸转真实。
+	booking: false,
+	// 短租预订收款：POST /api/pay(source_type=reservation) + /api/pay/{sn}/status。
+	// 需后端配 PAY_MERCHANTS；jsapi 收银台仅真机可唤起，模拟器请用 linkpay 二维码。
+	payment: !REAL_BACKEND,
 	// 实名认证：后端 v1.66 /api/my/identity + /api/ocr/id-card 已就绪（需真实登录态）。
 	// 随总闸转真实（与 auth 同档）——需真机 + 后端配 OCR 密钥；OCR 未配时后端 503，页面回落手填。
 	identity: !REAL_BACKEND,
@@ -114,7 +119,6 @@ export type MockDomain =
 	| 'auth'
 	| 'rooms'
 	| 'listings'
-	| 'availability'
 	| 'booking'
 	| 'payment'
 	| 'bills'

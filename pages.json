@@ -8,18 +8,18 @@
 	},
 	"pages": [
 		{
-			"path": "pages/me/index",
-			"style": {
-				"navigationBarTitleText": "我的",
-				"navigationStyle": "custom"
-			}
-		},
-		{
 			"path": "pages/home/index",
 			"style": {
 				"navigationBarTitleText": "如元",
 				"navigationStyle": "custom",
 				"enablePullDownRefresh": true
+			}
+		},
+		{
+			"path": "pages/me/index",
+			"style": {
+				"navigationBarTitleText": "我的",
+				"navigationStyle": "custom"
 			}
 		},
 		{
@@ -269,6 +269,26 @@
 		{ "path": "pages/emp/admin/employees", "style": { "navigationBarTitleText": "员工管理" } },
 		{ "path": "pages/emp/admin/audit", "style": { "navigationBarTitleText": "审计日志" } }
 	],
+	"tabBar": {
+		"color": "#8E8E93",
+		"selectedColor": "#E8713A",
+		"backgroundColor": "#1C1C1E",
+		"borderStyle": "black",
+		"list": [
+			{
+				"pagePath": "pages/home/index",
+				"text": "首页",
+				"iconPath": "static/tabbar/home.png",
+				"selectedIconPath": "static/tabbar/home-on.png"
+			},
+			{
+				"pagePath": "pages/me/index",
+				"text": "我的",
+				"iconPath": "static/tabbar/me.png",
+				"selectedIconPath": "static/tabbar/me-on.png"
+			}
+		]
+	},
 	"globalStyle": {
 		"navigationBarTextStyle": "white",
 		"navigationBarTitleText": "如元",

@@ -6,8 +6,10 @@
 
 		<scroll-view v-if="detail" scroll-y class="md__scroll">
 			<swiper class="md__gallery" circular indicator-dots indicator-active-color="#E8713A">
-				<swiper-item v-for="(m, i) in detail.images" :key="i" @tap="preview(i)">
-					<image :src="m.src" mode="aspectFill" class="md__gallery-img" />
+				<swiper-item v-for="(m, i) in detail.images" :key="i">
+					<!-- 相册里混着看房视频（后端 kind='video'）：<image> 渲染 mp4 只会是一格黑框 -->
+					<video v-if="isVideo(m)" :src="m.src" class="md__gallery-img" object-fit="contain" :show-fullscreen-btn="true" />
+					<image v-else :src="m.src" mode="aspectFill" class="md__gallery-img" @tap="preview(i)" />
 				</swiper-item>
 			</swiper>
 
@@ -32,7 +34,10 @@
 				<RySectionTitle title="选择入住日期" />
 				<RyListSkeleton v-if="avLoading" :rows="1" />
 				<RyCalendar v-else :availability="av" :check-in="checkIn" :check-out="checkOut" :month="month"
-					@update:check-in="checkIn = $event" @update:check-out="checkOut = $event" @update:month="onMonth" @pick-booked="onPickBooked" />
+					@update:check-in="checkIn = $event" @update:check-out="checkOut = $event" @update:month="onMonth"
+					@pick-booked="onPickBooked" @too-short="onTooShort" />
+				<!-- 报价由后端出（与 hold 同源）：这里显示的总价就是下单会写进订单的金额 -->
+				<text v-if="quoteErr" class="md__quote-err">{{ quoteErr }}</text>
 
 				<!-- 配置 -->
 				<RySectionTitle title="房屋配置" />
@@ -61,33 +66,38 @@
 			</view>
 			-->
 			<view class="md__bar-info">
-				<template v-if="price">
-					<text class="md__bar-price">¥{{ money(price.total) }}</text>
-					<text class="md__bar-hint">{{ price.nights }}晚 · 日均¥{{ money(price.perNightAvg) }}{{ price.multiplier < 1 ? ' · 已享折扣' : '' }}</text>
+				<template v-if="quote">
+					<text class="md__bar-price">¥{{ money(quote.total) }}</text>
+					<text class="md__bar-hint">{{ quote.nights }}晚 · 日均¥{{ money(quote.avg_night) }}</text>
+				</template>
+				<template v-else-if="detail.day_price > 0">
+					<text class="md__bar-price">¥{{ detail.day_price }}<text class="md__bar-unit">/晚</text></text>
+					<text class="md__bar-hint">{{ quoting ? '报价中…' : '请选择入住日期' }}</text>
 				</template>
 				<template v-else>
-					<text class="md__bar-price">¥{{ detail.day_price }}<text class="md__bar-unit">/晚</text></text>
-					<text class="md__bar-hint">请选择入住日期</text>
+					<!-- 未定价的房源不能挂 ¥0：那是「面议」，不是免费 -->
+					<text class="md__bar-ask">价格面议</text>
+					<text class="md__bar-hint">请联系客服</text>
 				</template>
 			</view>
-			<button class="md__bar-cta" @tap="book">立即预订</button>
+			<button class="md__bar-cta" :disabled="quoting" @tap="book">立即预订</button>
 		</view>
 	</view>
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { listingApi } from '@/shared/api/listing.api'
+import { bookingApi } from '@/shared/api/booking.api'
 import { miscApi } from '@/shared/api/customer.api'
 import { useFavorite } from '@/shared/composables/useFavorite'
 import { useLocation, type LatLng } from '@/shared/composables/useLocation'
 import { requireAuthed } from '@/shared/composables/useAuthGuard'
 import { formatMoney } from '@/shared/utils/format'
-import { computePrice, type PriceResult } from '@/shared/utils/pricing'
 import { ym } from '@/shared/utils/date'
-import type { MinsuDetail } from '@/shared/types/listing'
-import type { AvailabilityResp, DayAvailability } from '@/shared/types/booking'
+import type { MinsuDetail, Media } from '@/shared/types/listing'
+import type { AvailabilityResp, Quote } from '@/shared/types/booking'
 
 const detail = ref<MinsuDetail | null>(null)
 const id = ref(0)
@@ -103,7 +113,12 @@ const avLoading = ref(false)
 const month = ref(ym(new Date()))
 const checkIn = ref('')
 const checkOut = ref('')
-const dayMap = ref<Record<string, DayAvailability>>({})
+// 报价一律由后端出（GET /api/book/quote，与 hold 同一 QuoteStay）。
+// 客户端**不许**自己累加逐晚价 —— 后端没有连住折扣，前端算出来的总价会和实际下单
+// 金额不一致，客人看到的价与付的价不同是最不能出的错。
+const quote = ref<Quote | null>(null)
+const quoting = ref(false)
+const quoteErr = ref('')
 
 const address = computed(() => {
 	const d = detail.value
@@ -111,13 +126,18 @@ const address = computed(() => {
 	const region = [d.district, d.subdistrict].filter(Boolean).join(' · ')
 	return d.address ? (region ? `${region} · ${d.address}` : d.address) : region
 })
-const price = computed<PriceResult | null>(() => {
-	if (!av.value || !checkIn.value || !checkOut.value) return null
-	return computePrice(checkIn.value, checkOut.value, dayMap.value, av.value.discount)
-})
+function isVideo(m: Media) {
+	return m.kind === 'video' || (m.mime || '').indexOf('video/') === 0
+}
 
 onLoad(async (opts) => {
 	id.value = Number(opts?.id || 0)
+	// 列表页带过来的住期：日历直接落在那个月并预选区间，watch 会立刻去后端报价。
+	if (opts?.check_in && opts?.check_out) {
+		month.value = String(opts.check_in).slice(0, 7)
+		checkIn.value = String(opts.check_in)
+		checkOut.value = String(opts.check_out)
+	}
 	try {
 		detail.value = await listingApi.minsuDetail(id.value)
 		resolveLocation()
@@ -128,12 +148,13 @@ onLoad(async (opts) => {
 })
 
 async function loadAv() {
-	if (!detail.value) return
+	if (!id.value) return
 	avLoading.value = true
 	try {
-		const r = await listingApi.availability(detail.value.day_price, month.value)
-		av.value = r
-		for (const d of r.days) dayMap.value[d.date] = d
+		// 真实三源可订（预订 ∪ 长租 ∪ 停售）+ rate_ 逐晚价，公开端点，未登录也能看。
+		av.value = await bookingApi.monthAvailability(id.value, month.value)
+	} catch (e: any) {
+		uni.showToast({ title: e?.message || '可订日期加载失败', icon: 'none' })
 	} finally {
 		avLoading.value = false
 	}
@@ -143,8 +164,27 @@ function onMonth(m: string) {
 	loadAv()
 }
 function onPickBooked() {
-	uni.showToast({ title: '所选日期含已订，请重选', icon: 'none' })
+	uni.showToast({ title: '所选日期含不可订的晚，请重选', icon: 'none' })
 }
+function onTooShort(minStay: number) {
+	uni.showToast({ title: `该入住日最少连住 ${minStay} 晚`, icon: 'none' })
+}
+
+// 选满区间就立刻向后端要报价；改动任一端先清掉旧报价，避免底栏挂着上一次的总价。
+watch([checkIn, checkOut], async ([ci, co]) => {
+	quote.value = null
+	quoteErr.value = ''
+	if (!ci || !co || !id.value) return
+	quoting.value = true
+	try {
+		quote.value = await bookingApi.quote({ room: id.value, checkIn: ci, checkOut: co })
+	} catch (e: any) {
+		// 后端拒单原因本就是中文（已被预订 / 未定价 / 最少连住 N 晚），直接照搬给客人。
+		quoteErr.value = e?.message || '该住期暂不可订'
+	} finally {
+		quoting.value = false
+	}
+})
 
 async function resolveLocation() {
 	if (!address.value) return
@@ -160,7 +200,10 @@ function openLocation() {
 
 function preview(i: number) {
 	if (!detail.value) return
-	uni.previewImage({ current: i, urls: detail.value.images.map((m) => m.src) })
+	// previewImage 只吃图片：把视频一并塞进去会翻到一格空白，且 current 下标会错位。
+	const photos = detail.value.images.filter((m) => !isVideo(m)).map((m) => m.src)
+	const cur = photos.indexOf(detail.value.images[i]?.src)
+	uni.previewImage({ current: cur < 0 ? 0 : cur, urls: photos })
 }
 async function onFavorite() {
 	if (!detail.value) return
@@ -171,23 +214,24 @@ function onShare() {
 	uni.showToast({ title: '点击右上角分享', icon: 'none' })
 }
 async function book() {
-	if (!price.value) {
+	if (quoting.value) return
+	if (!checkIn.value || !checkOut.value) {
 		uni.showToast({ title: '请先选择入住和退房日期', icon: 'none' })
 		return
 	}
-	if (price.value.bookedHit) {
-		uni.showToast({ title: '所选日期含已订，请重选', icon: 'none' })
+	if (!quote.value) {
+		uni.showToast({ title: quoteErr.value || '该住期暂不可订，请重选', icon: 'none' })
 		return
 	}
 	// 预订前必须已登录 + 已实名（否则引导去登录/实名）。
 	if (!detail.value || !(await requireAuthed())) return
 	const q = [
-		`room_id=${id.value}`,
+		`room=${id.value}`,
 		`title=${encodeURIComponent(detail.value.title)}`,
-		`check_in=${checkIn.value}`,
-		`check_out=${checkOut.value}`,
-		`nights=${price.value.nights}`,
-		`amount=${price.value.total}`,
+		`check_in=${quote.value.check_in}`,
+		`check_out=${quote.value.check_out}`,
+		`nights=${quote.value.nights}`,
+		`amount=${quote.value.total}`,
 	].join('&')
 	uni.navigateTo({ url: `/pages/pay/index?source=reservation&${q}` })
 }
@@ -220,6 +264,8 @@ async function book() {
 .md__bar-label--on { color: $ry-color-primary; }
 .md__bar-info { flex: 1; }
 .md__bar-price { color: $ry-color-primary; font-size: 36rpx; font-weight: 700; }
+.md__bar-ask { color: $ry-text-secondary; font-size: 32rpx; font-weight: 600; }
+.md__quote-err { display: block; color: $ry-color-warning; font-size: $ry-font-sm; padding: $ry-space-xs $ry-space-sm; }
 .md__bar-unit { font-size: $ry-font-sm; font-weight: 400; }
 .md__bar-hint { display: block; font-size: $ry-font-sm; color: $ry-text-secondary; }
 .md__bar-cta { background: $ry-color-primary; color: #fff; height: 88rpx; line-height: 88rpx; padding: 0 $ry-space-lg; border-radius: 999rpx; font-size: $ry-font-lg; &::after { border: none; } }

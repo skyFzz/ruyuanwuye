@@ -1,32 +1,113 @@
 import { http } from './client'
 import { EP } from './endpoints'
-import { isMock } from './config'
 import { mockBooking } from '../mock/handlers'
+import { monthDates, shiftMonth } from '../utils/date'
 import type {
 	AgencyBookingReq,
+	AvailabilityResp,
 	AvailNight,
 	BookingCreatedResp,
-	BookingListItem,
 	CreateBookingReq,
+	DayAvailability,
+	DiscountPolicy,
 	HoldReq,
 	MergeBookingReq,
+	Quote,
 	Reservation,
 	ReservationDetail,
 	ReservationRow,
+	TypeNight,
 	Occupant,
 	AddOccupantReq,
 	VerifyOccupantReq,
 } from '../types/booking'
 
 // 客户自助预订域（book_）：两步 hold → 支付（渠道回调自动 held→confirmed）。
-//   GET  /api/book/availability?room=&from=&to=  → AvailNight[]
-//   POST /api/book/hold  {room,guest_name,guest_phone,check_in,check_out,channel} → Reservation(held)
+//   GET  /api/book/availability?room=&from=&to=            → AvailNight[]（单间）
+//   GET  /api/book/room-type-availability?room_type=&…     → TypeNight[]（酒店，余房数）
+//   GET  /api/book/quote?room=|room_type=&check_in=&…      → Quote（与 hold 同源的报价）
+//   POST /api/book/hold  {room|room_type,guest_name,guest_phone,check_in,check_out,channel}
+//                                                          → Reservation(held)
 //   POST /api/book/confirm {reservation_no}      → Reservation(confirmed)  ← 仅"到店/线下先确认"路径；
 //                                                  在线支付路径由支付回调确认，前端不调此。
+
+// 后端没有「连住折扣」这回事：逐晚价就是 rate_ 价格日历，报价 = 逐晚累加。
+// 日历组件的类型要求一个 DiscountPolicy，这里给一个全 1 的恒等阶梯 —— 前端**不许**
+// 自己造折扣，否则页面挂出的总价会低于 hold 真正写进订单的金额。
+const NO_DISCOUNT: DiscountPolicy = {
+	day: { min_nights: 1, multiplier: 1 },
+	week: { min_nights: 7, multiplier: 1 },
+	month: { min_nights: 30, multiplier: 1 },
+}
+
+// 一个自然月的 [from, to)：to = 下月 1 号（右开）。日历网格要整月，缺头几天会让
+// 首行留白算错（leading 按 1 号的星期数算）。
+function monthWindow(month: string): { from: string; to: string } {
+	return { from: monthDates(month)[0], to: shiftMonth(month, 1) + '-01' }
+}
+
 export const bookingApi = {
 	// 逐晚可订（真实）。mock 模式仍走 mockRooms.availability（按月，见 room.api）。
 	availabilityRange: (room: number, from: string, to: string) =>
 		http.get<AvailNight[]>(EP.bookAvailability, { room, from, to }),
+
+	// 单间按月可订 → 日历组件要的 AvailabilityResp。公开端点（未登录也能选日期）。
+	monthAvailability: async (room: number, month: string): Promise<AvailabilityResp> => {
+		const { from, to } = monthWindow(month)
+		const nights = (await http.get<AvailNight[]>(EP.bookAvailability, { room, from, to }, false)) || []
+		const days: DayAvailability[] = nights.map((n) => ({
+			date: n.date,
+			price: n.price,
+			booked: !n.available,
+			reason: n.reason,
+			min_stay: n.min_stay,
+		}))
+		return {
+			room_id: room,
+			title: '',
+			base_day_price: firstSellablePrice(days),
+			month,
+			days,
+			discount: NO_DISCOUNT,
+		}
+	},
+
+	// 酒店房型按月可订：余房数 → booked（余 0 或未定价 = 不可订）。同一结构喂同一个日历组件。
+	monthTypeAvailability: async (roomType: number, month: string): Promise<AvailabilityResp> => {
+		const { from, to } = monthWindow(month)
+		const nights =
+			(await http.get<TypeNight[]>(EP.bookTypeAvailability, { room_type: roomType, from, to }, false)) || []
+		const days: DayAvailability[] = nights.map((n) => ({
+			date: n.date,
+			price: n.price,
+			booked: n.free <= 0 || n.price <= 0,
+			reason: n.price <= 0 ? 'unpriced' : n.free <= 0 ? 'booked' : undefined,
+			free: n.free,
+			total: n.total,
+		}))
+		return {
+			room_id: 0, // 房型粒度：房间由服务端在 hold 时派
+			title: '',
+			base_day_price: firstSellablePrice(days),
+			month,
+			days,
+			discount: NO_DISCOUNT,
+		}
+	},
+
+	// 下单前报价（公开）。room 与 roomType 二选一；报的价就是 hold 会写的价。
+	// 后端拒单时抛的是中文原因（已被预订 / 未定价 / 最少连住 N 晚），页面直接展示，
+	// 不要用自己算的结果去盖掉它。
+	quote: (spec: { room?: number; roomType?: number; checkIn: string; checkOut: string }) =>
+		http.get<Quote>(
+			EP.bookQuote,
+			{
+				...(spec.roomType ? { room_type: spec.roomType } : { room: spec.room }),
+				check_in: spec.checkIn,
+				check_out: spec.checkOut,
+			},
+			false,
+		),
 
 	// 占位下单（真实）→ reservation_no + amount（用于支付）
 	hold: (req: HoldReq) => http.post<Reservation>(EP.bookHold, req as any),
@@ -44,20 +125,21 @@ export const bookingApi = {
 	merge: (req: MergeBookingReq): Promise<BookingCreatedResp> => mockBooking.merge(req),
 	agency: (req: AgencyBookingReq): Promise<BookingCreatedResp> => mockBooking.agency(req),
 
-	// 我的订单：mock 或真实（真实 = GET /api/reservations，但那是员工权限；
-	// 客户自己的订单列表端点后端暂无 → 保持 mock，见 07 规格待办）。
-	list: () =>
-		isMock('booking') ? mockBooking.list() : http.get<BookingListItem[]>(EP.bookings),
+	// 取消：真实后端只有「按单号取消」（POST /api/book/cancel）。旧的
+	// /api/bookings/{id}/refund 从来不存在于 ruyuancloud，只有 mock 有。
+	refund: (id: number) => mockBooking.refund(id),
+}
 
-	refund: (id: number) =>
-		isMock('booking')
-			? mockBooking.refund(id)
-			: http.post<{ status: string }>(EP.bookingRefund(id), {}),
+// 展示用的「起价」：跳过不可订/未定价的晚，取第一个真能卖的价。
+// 直接取 days[0].price 会在月初已被订/未定价时显示 ¥0。
+function firstSellablePrice(days: DayAvailability[]): number {
+	for (const d of days) if (!d.booked && d.price > 0) return d.price
+	return 0
 }
 
 // 员工订单查看（staff view）—— 短租订单员工端仅「查看」。下单由客户在客户端自助完成（hold→confirm），
 // 从而在下单时即绑定客户身份；后端已移除员工代客下单接口 POST /api/reservations。
-// 恒真实（员工端不走 mock），与客户 bookingApi.list（我的订单）区分开。
+// 恒真实（员工端不走 mock），与客户 myReservationApi（我的订单）区分开。
 export const reservationApi = {
 	list: async () => (await http.get<ReservationRow[]>(EP.reservations)) ?? [],
 	detail: (no: string) => http.get<ReservationDetail>(EP.reservation(no)),

@@ -115,9 +115,10 @@ async function onPhoneLogin() {
 function afterLogin() {
 	uni.showToast({ title: '登录成功', icon: 'success' })
 	const pages = getCurrentPages()
-	// 首页暂下线（房源上传中）→ 无返回栈时落到「我的」（原 switchTab 首页已无 tabBar）。
+	// 首页已恢复为 tab（v2.10）→ 无返回栈时落回首页 tab。tab 页只能 switchTab，
+	// navigateTo/redirectTo 会静默失败。
 	if (pages.length > 1) setTimeout(() => uni.navigateBack(), 600)
-	else setTimeout(() => uni.reLaunch({ url: '/pages/me/index' }), 600)
+	else setTimeout(() => uni.switchTab({ url: '/pages/home/index' }), 600)
 }
 
 function goAgreement() {

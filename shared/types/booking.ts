@@ -127,6 +127,33 @@ export interface DayAvailability {
 	date: string // 'YYYY-MM-DD'
 	price: number // 当日价（元）
 	booked: boolean // 是否已被占用（旧 bookdata）
+	// ── 以下由真实后端下发（book_ 三源可订），mock 不填 ──
+	// reason：不可订的**原因**，见 UNAVAIL_LABEL。booked=true 时才有意义。
+	// 「已订」和「维修中/未上架/无报价」在客人眼里完全不同，一律显示「已订」是在骗人。
+	reason?: string
+	min_stay?: number // 以本晚为入住日时的最少连住晚数（>1 才下发）
+	// 酒店房型日历：当晚余房数 / 该房型总房数（房间粒度日历不下发）。
+	free?: number
+	total?: number
+}
+
+// 后端 book_ 的不可订原因 → 客人看得懂的中文。
+export const UNAVAIL_LABEL: Record<string, string> = {
+	booked: '已订',
+	leased: '已租',
+	blocked: '不可订',
+	maintenance: '维修中',
+	renovation: '装修中',
+	owner_use: '自用',
+	disabled: '停用',
+	delisted: '未上架',
+	property_delisted: '未上架',
+	archived: '不可订',
+	closed: '不可订',
+	unpriced: '无报价',
+}
+export function unavailLabel(reason?: string): string {
+	return (reason && UNAVAIL_LABEL[reason]) || '已订'
 }
 
 // 折扣阶梯（旧 discount.day/week/month，multiplier 乘数）
@@ -167,12 +194,38 @@ export interface AvailNight {
 	date: string // 'YYYY-MM-DD'
 	price: number // 当晚价（元）
 	available: boolean // 是否可订（未被占用）
+	reason?: string // 不可订原因（见 UNAVAIL_LABEL），可订时为空
+	min_stay?: number // 以本晚入住时的最少连住晚数（>1 才下发）
+}
+
+// 房型逐晚可订（GET /api/book/room-type-availability?room_type=&from=&to= → TypeNight[]）。
+// 酒店是房型粒度：客人选房型，服务端派房，所以日历给的是余房数而非单间的可订/已订。
+export interface TypeNight {
+	date: string
+	free: number // 当晚余房数
+	total: number // 该房型房间总数
+	price: number // 当晚最低价（0 = 未定价，不可订）
+}
+
+// 下单前报价（GET /api/book/quote?room=|room_type=&check_in=&check_out= → Quote）。
+// 与 Hold 走的是同一个 QuoteStay：**报的价就是会写进订单的价**，且报价接受的住期
+// Hold 一定也接受。客户端不再自己累加逐晚价（更不做后端不存在的连住折扣）。
+export interface Quote {
+	room_id: number // 房型报价时=服务端会派给你的那一间
+	check_in: string
+	check_out: string
+	nights: number
+	total: number
+	avg_night: number
 }
 
 // 占位下单（POST /api/book/hold）——生成 held 预订，返回可支付的 reservation_no + amount。
 // customer_id 由后端从会话推导（不传）。guest_name/phone 为入住联系人（可非账号本人）。
+// room 与 room_type 二选一：酒店传 room_type，**派房必须在服务端**，否则客户端可以
+// 报一个和它展示的房型/价格都不同的房间号。
 export interface HoldReq {
-	room: number // room_id
+	room?: number // room_id（民宿/出租单间）
+	room_type?: number // room_type_id（酒店；服务端派房）
 	entity_id?: number // 可空，后端有默认
 	project_id?: number
 	guest_name: string

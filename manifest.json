@@ -2,8 +2,8 @@
     "name" : "如元物业",
     "appid" : "",
     "description" : "",
-    "versionName" : "2.9.0",
-    "versionCode" : 284,
+    "versionName" : "2.10.0",
+    "versionCode" : 285,
     "transformPx" : false,
     "app-plus" : {
         "usingComponents" : true,
