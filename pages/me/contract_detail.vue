@@ -19,6 +19,22 @@
 					<view v-if="d.signatory" class="cd__kv"><text class="cd__k">经办人</text><text class="cd__v">{{ d.signatory }}</text></view>
 				</RyCard>
 
+				<!-- 完整合同原件（网页版：全部条款 + 交割清单 + 印章/双方签名）——待签约与已签合同随时可查 -->
+				<view v-if="canViewOriginal" class="cd__full" hover-class="cd__full--hover" @tap="openFullContract">
+					<view class="cd__full-l">
+						<text class="cd__full-t">查看完整合同原件</text>
+						<text class="cd__full-s">{{ isPending ? '含全部条款、交割清单、印章；请仔细阅读后签名' : '含全部条款、交割清单、印章与双方签名' }}</text>
+					</view>
+					<text class="cd__full-arrow">›</text>
+				</view>
+
+				<!-- 小程序内看合同要点（rich-text 摘要）：不依赖业务域名白名单，网页原件打不开时的常备入口 -->
+				<view v-if="canViewText" class="cd__download" hover-class="cd__download--hover" @tap="goContractText">
+					<RyIcon name="clipboard" :size="40" color="#E8713A" />
+					<text class="cd__download-text">在小程序内查看合同要点</text>
+					<RyIcon name="chevron-right" :size="32" color="#636366" />
+				</view>
+
 				<!-- 已签合同：下载合同文档（待签约合同尚无文件） -->
 				<view v-if="canDownload" class="cd__download" hover-class="cd__download--hover" @tap="downloadDoc">
 					<RyIcon name="file-text" :size="40" color="#E8713A" />
@@ -55,15 +71,7 @@
 					<text v-if="isPending" class="cd__bill-note">* 以上为分期预览，账单将在您确认签约后正式生成</text>
 				</block>
 
-				<!-- 完整合同入口（原件全文，含全部条款/交割清单/印章）——待签约时突出展示 -->
-			<view v-if="isPending" class="cd__full" hover-class="cd__full--hover" @tap="openFullContract">
-				<view class="cd__full-l">
-					<text class="cd__full-t">查看完整合同（原件全文）</text>
-					<text class="cd__full-s">含全部条款、交割清单、印章；请仔细阅读后签名</text>
-				</view>
-				<text class="cd__full-arrow">›</text>
-			</view>
-			<text v-if="isPending" class="cd__agree">请先查看完整合同全文，确认无误后手写签名并确认签约，届时生成分期账单。</text>
+				<text v-if="isPending" class="cd__agree">请先查看上方完整合同全文，确认无误后手写签名并确认签约，届时生成分期账单。</text>
 			</block>
 			<RyEmpty v-else-if="!loading" text="未找到合同" />
 			<view class="ry-safe-bottom" />
@@ -121,10 +129,24 @@ const statusLabel = (s: LeaseStatus) => LEASE_STATUS_LABEL[s] ?? s
 const statusType = leaseStatusType
 
 const isPending = computed(() => d.value?.contract.status === 'pending_sign')
-// 可下载：已签及以后状态（待签约/草稿/拒签无文件）。
+// 可下载：已签及以后（含 expired=已签后到期，由 reconcile-lease-expire 置位，文本仍在）。
+// 与后端一致：myContractDoc 只对 draft/pending_sign/declined 返 409。
+const SIGNED_ONWARD = ['signed', 'active', 'completed', 'terminated', 'closed', 'expired']
 const canDownload = computed(() => {
 	const s = d.value?.contract.status
-	return !!s && ['signed', 'active', 'completed', 'terminated', 'closed'].includes(s)
+	return !!s && SIGNED_ONWARD.includes(s)
+})
+// 可看合同要点（rich-text 摘要）：后端 myContractHTML 只校验归属、不看状态，且要点是按合同数据
+// 现算的，所以待签约、已签及以后、以及已拒签都能读 —— 拒签的客户也需要回看自己当初拒的是什么。
+const canViewText = computed(() => {
+	const s = d.value?.contract.status
+	return !!s && (s === 'pending_sign' || s === 'declined' || SIGNED_ONWARD.includes(s))
+})
+// 可看完整合同原件（带印章/签名的网页版）：待签约（签前必读）+ 已签及以后。已拒签的合同不是一份
+// 成立的原件，不给这个入口以免误解；其条款仍可在「合同要点」里看到。
+const canViewOriginal = computed(() => {
+	const s = d.value?.contract.status
+	return !!s && (s === 'pending_sign' || SIGNED_ONWARD.includes(s))
 })
 const blLabel = computed(() => (d.value?.business_line ? BUSINESS_LINE_LABEL[d.value.business_line] : '长租'))
 const utilRatesText = computed(() => {
@@ -212,8 +234,15 @@ function openSignPad() {
 	padOpen.value = true
 }
 
-// 查看完整合同：取短期 token → 拼完整合同网页 URL → web-view 打开；token 端点未就绪时
-// 提供「复制链接到浏览器」兜底。
+// 小程序内看合同要点（rich-text 摘要：甲乙方/租期/租金押金/水电煤/分期计划/补充条款）——
+// 不经 web-view，不依赖业务域名白名单，所以网页原件打不开时它一定能看。
+function goContractText() {
+	uni.navigateTo({ url: `/pages/me/contract_text?id=${leaseId.value}` })
+}
+
+// 查看完整合同原件：取短期 token → 拼完整合同网页 URL → web-view 打开。web-view 需要该域名
+// 登记在小程序后台「业务域名」，打不开时回落到小程序内「合同要点」/ 复制链接到浏览器。
+// 合同网页在 contract_web 内白屏时，该页自身也提供同样的回落入口（故带上 id）。
 async function openFullContract() {
 	uni.showLoading({ title: '加载中…' })
 	try {
@@ -221,22 +250,36 @@ async function openFullContract() {
 		const url = myLeaseApi.contractPageUrl(leaseId.value, token)
 		uni.hideLoading()
 		uni.navigateTo({
-			url: `/pages/lease/contract_web?url=${encodeURIComponent(url)}`,
-			fail: () => {
-				// web-view 打开失败（如业务域名未登记）→ 复制链接
-				uni.setClipboardData({ data: url, success: () => uni.showToast({ title: '链接已复制，可在浏览器打开', icon: 'none' }) })
-			},
+			url: `/pages/lease/contract_web?id=${leaseId.value}&url=${encodeURIComponent(url)}`,
+			fail: () => offerInAppText(url),
 		})
 	} catch (e: any) {
 		uni.hideLoading()
-		// contract-page 端点后端尚未上线时（404/请求失败），明确提示而非含糊的「请求失败」。
-		uni.showModal({
-			title: '完整合同暂不可用',
-			content: '完整合同网页正在开通中。当前可先阅读上方合同关键条款；如需完整文本，请联系业务员。',
-			showCancel: false,
-		})
+		offerInAppText('')
 	}
 }
+
+// 原件网页取不到/打不开时的兜底：小程序内看合同要点，或把链接复制到浏览器打开。
+function offerInAppText(url: string) {
+	uni.showModal({
+		title: '合同原件暂时打不开',
+		content: url
+			? '可在小程序内查看合同要点，或复制链接到浏览器打开原件。'
+			: '可先在小程序内查看合同要点；如需带印章的原件，请稍后重试或联系业务员。',
+		confirmText: '看要点',
+		cancelText: url ? '复制链接' : '取消',
+		success: (r) => {
+			if (r.confirm) {
+				goContractText()
+				return
+			}
+			if (url) {
+				uni.setClipboardData({ data: url, success: () => uni.showToast({ title: '链接已复制，可在浏览器打开', icon: 'none' }) })
+			}
+		},
+	})
+}
+
 function onSigned(mediaId: number, previewUrl: string) {
 	signatureMediaId.value = mediaId
 	signaturePreview.value = mediaUrl(previewUrl)
@@ -353,7 +396,7 @@ function onDecline() {
 .cd__btn--view { background: $ry-color-primary; color: #fff; }
 .cd__btn--sign { background: $ry-color-primary; color: #fff; }
 /* 完整合同入口卡片（原件全文） */
-.cd__full { display: flex; align-items: center; justify-content: space-between; margin: $ry-space-md 0 0; padding: $ry-space-md; background: rgba(232, 113, 58, 0.10); border: 2rpx solid $ry-color-primary; border-radius: $ry-radius-md; &--hover { opacity: 0.7; } }
+.cd__full { display: flex; align-items: center; justify-content: space-between; margin: $ry-space-md 0; padding: $ry-space-md; background: rgba(232, 113, 58, 0.10); border: 2rpx solid $ry-color-primary; border-radius: $ry-radius-md; &--hover { opacity: 0.7; } }
 .cd__full-l { display: flex; flex-direction: column; flex: 1; }
 .cd__full-t { color: $ry-color-primary; font-size: $ry-font-base; font-weight: 600; }
 .cd__full-s { color: $ry-text-secondary; font-size: $ry-font-sm; margin-top: 4rpx; }

@@ -186,11 +186,14 @@ export const EP = {
 	// 待后端补 signature_media_id 存储与 day-proration（见 spec 10）后再切 /api/my/leases/{id}/sign。
 	leaseSignById: (id: number | string) => `/api/leases/${id}/sign`, // POST { signature_media_id }（后端暂忽略该字段）
 	leaseDeclineById: (id: number | string) => `/api/leases/${id}/decline`, // POST { reason }
-	// 合同文档：.docx 仅已签合同可下载；contract.html 供 pending_sign 在小程序内内联预览（rich-text 摘要）。
+	// 合同文档：.docx 仅已签合同可下载（后端只对 draft/pending_sign/declined 返 409，expired 可下）；
+	// contract.html 为 rich-text 受限标签集的**要点摘要**（甲乙方/租期/租金押金/水电煤/分期计划/
+	// 补充条款，不含 12 条条款正文，见 spec 13 §保留），任意状态本人可读，供小程序内「合同要点」页
+	// 展示 —— 不经 web-view，不受业务域名白名单限制，是网页原件打不开时的常备入口。
 	myLeaseContractDoc: (id: number | string) => `/api/my/leases/${id}/contract.docx`,
 	myLeaseContractHtml: (id: number | string) => `/api/my/leases/${id}/contract.html`,
 	// 完整合同网页（12 条条款 + 交割清单 + 印章/签名）——独立浏览器可渲染页面，供 <web-view> 打开。
-	// 需 token 鉴权（web-view 不带会话），后端签发短期 token；见 spec 13。
+	// 需 token 鉴权（web-view 不带会话），后端签发短期 token；见 spec 13。两个端点后端均已就绪。
 	myLeaseContractPage: (id: number | string) => `/api/my/leases/${id}/contract-page`,
-	myLeaseContractPageToken: (id: number | string) => `/api/my/leases/${id}/contract-page-token`, // 待后端实现
+	myLeaseContractPageToken: (id: number | string) => `/api/my/leases/${id}/contract-page-token`,
 } as const

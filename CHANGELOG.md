@@ -16,6 +16,61 @@
 
 ---
 
+## [2.9.0]（versionCode 284）— 待上线
+
+### 新增 (Added)
+- **客户可随时查看自己签过的合同**（我的 → 合同）。列表本来就走真实后端（`GET /api/my/leases`），
+  缺的是「签完之后还能读到合同内容」这一段，本版补齐：
+  - 新页 `pages/me/contract_text`（标题「合同要点」）：`GET /api/my/leases/{id}/contract.html`
+    的 rich-text 摘要（甲乙双方/租期/租金押金/水电煤/分期计划/补充条款），**不经 `<web-view>`、
+    不依赖业务域名白名单** —— 域名没登记时这是唯一读得到合同内容的路径。带「重试」按钮。
+  - 合同详情的「完整合同原件」入口从 **仅 `pending_sign` 可见** 放开到 待签约 + 已签/生效中/
+    已到期/已解约/已关闭/已过期（后端 `contract.html`/`contract-page` 本来就不限状态，只校验归属），
+    并把入口从账单下方移到抬头卡片正下方；同时新增「在小程序内查看合同要点」一行。
+  - 我的合同列表新增 **全部 / 待签约 / 在租 / 历史** 状态筛选（纯前端分组，不额外请求，带计数），
+    列表顶部文案说明「合同长期可查看；已签合同还可看原件/下载文档」。
+
+### 自检修复（adversarial verify 发现）
+- **已过期（`expired`）合同在详情页看不到任何合同文本与下载入口**（真实缺陷，且 `canDownload`
+  的漏项是本版之前就有的）。`expired` 正是 `reconcile-lease-expire` 给「已签约但租期已结束」
+  合同置的终态（历史合同绝大多数在此状态），而后端 `myContractDoc` 只对
+  `draft/pending_sign/declined` 返 409、`contract.html` 更是不限状态 —— 前端口径比后端严，
+  老租客反而读不到自己的合同。现 `canDownload` 与「要点/原件」入口都含 `expired`
+  （统一成 `SIGNED_ONWARD` 常量）。
+- `pages/lease/contract_web` 的白屏兜底原先只挂 `@error`：**业务域名未登记是微信客户端侧拦截，
+  不一定触发 `@error`**，客户会卡在空白页。改为 `@load`/`@error` + 看门狗（`@load` 撤销，
+  mp-weixin 支持），超时即卸载 web-view 显示「在小程序内查看合同要点 / 复制链接到浏览器 /
+  重新打开网页」。web-view 会铺满并覆盖同页组件，所以兜底 UI 必须在它卸载后才能显示。
+- 看门狗窗口 10s → **20s，重试翻倍至 60s 上限**，文案也不再一口断定是域名问题：合同网页把公章与
+  签名图 base64 内联在同一份 HTML 里（几百 KB），弱网下 10s 内等不到 `@load` 会把一个**正在正常
+  加载**的网页误杀，且重试仍是同样的 10s —— 慢网用户永远打不开原件。
+- 已拒签（`declined`）合同的详情页原先什么入口都没有，但后端 `contract.html`/`contract-page`
+  只校验归属、不看状态（只有 `.docx` 会 409）。拆成两个口径：**要点**含 `declined`（客户要能
+  回看自己当初拒的是什么），**完整合同原件**不含（拒签的合同不是一份成立的原件，给入口反而误导）。
+- `.cd__full` 卡片与新入口行之间 0 间距（`margin: $ry-space-md 0 0` → `$ry-space-md 0`）。
+- 合同要点页去掉 `word-break: break-all`（会把分期计划表里的「2026-01-01」断成两截）。
+
+### 变更 (Changed)
+- 命名与 spec 13 对齐：`contract.html` 是**要点摘要**（不含 12 条条款正文），页面标题与入口文案
+  统一为「合同要点」，不再叫「合同全文」，避免让客户以为读的是全部条款；全文/印章仍指向
+  「完整合同原件」网页版或 .docx。
+- `shared/api/endpoints.ts` 删除过时注释 `// 待后端实现`（`contract-page-token` 后端早已实现，
+  见 `internal/lease/handler.go:67-68`），并写明各端点的状态限制；`lease.api.ts` 同步。
+
+### 后端依赖（spec 13 已实现；spec 18 待修）
+- spec 13（完整合同网页 + 短期 token）后端**已实现**：`contract-page-token`（会话鉴权）+
+  `contract-page`（PUBLIC，token 在 query）+ `internal/lease/contract_fullhtml.go`。
+- ⚠️ **spec 13 上线清单里「小程序后台登记业务域名 + 放校验文件」仍未完成** → 真机上
+  「完整合同原件」很可能白屏。本版的看门狗与「合同要点」入口只是兜底，**登记业务域名
+  （`https://ruyuanwuye.com`）才是根治**，登记后 12 条条款+印章才真正可读。
+- 顺带后端（`ruyuancloud`，单独提交）：`ContractHTML` 的分期计划表在小程序里无边框、5 列挤成一团。
+  注意 **`border` / `cellpadding` 不是 `<rich-text>` 可信属性**（微信文档里 `<table>` 只信 `width`，
+  `<td>` 只信 colspan/height/rowspan/width），写了会被丢掉；**全局可信的是 `class`/`style`**，
+  所以框线改用内联 `style`（`border-collapse` + 每个 `<td>` 的 `border`/`padding`）。
+- spec 18（完整合同网页缺大量真实条款）仍为后端待修，前端无需改动。
+
+---
+
 ## [2.8.3]（versionCode 283）— 待上线
 
 ### 修复 (Fixed)

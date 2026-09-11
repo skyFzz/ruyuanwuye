@@ -1,6 +1,6 @@
 <template>
 	<view class="ct ry-page">
-		<view class="ct__tip">「待签约」合同点击进入即可查看条款并本人签约。</view>
+		<view class="ct__tip">合同长期可在此查看：进入详情可看合同要点；已签合同还能打开完整合同原件、下载合同文档；「待签约」合同点击进入即可本人签约。</view>
 		<view class="ct__head">
 			<input
 				v-model="keyword"
@@ -9,9 +9,17 @@
 				placeholder-class="ct__search-ph"
 				confirm-type="search"
 			/>
+			<view class="ct__tabs">
+				<view
+					v-for="t in TABS"
+					:key="t.key"
+					:class="['ct__tab', tab === t.key ? 'ct__tab--on' : '']"
+					@tap="tab = t.key"
+				>{{ t.label }}{{ counts[t.key] ? ' ' + counts[t.key] : '' }}</view>
+			</view>
 		</view>
 		<scroll-view scroll-y class="ct__scroll">
-			<RyEmpty v-if="!loading && filtered.length === 0" :text="keyword ? '无匹配合同' : '暂无合同'" />
+			<RyEmpty v-if="!loading && filtered.length === 0" :text="emptyText" />
 			<RyCard v-for="c in filtered" :key="c.id" clickable @tap="goDetail(c.id)">
 				<view class="ct__row1">
 					<text class="ct__room">{{ c.property }}{{ c.room_no ? ' · ' + c.room_no : '' }}</text>
@@ -45,15 +53,50 @@ const money = formatMoney
 const statusLabel = (s: LeaseStatus) => LEASE_STATUS_LABEL[s] ?? s
 const statusType = leaseStatusType
 
+// 状态分组筛选（纯前端，后端 /api/my/leases 一次返回本人全部合同）：
+// 在租=已签/生效中；历史=到期/解约/关闭/拒签/过期。草稿只在「全部」里出现。
+type TabKey = 'all' | 'pending' | 'live' | 'past'
+const TABS: { key: TabKey; label: string }[] = [
+	{ key: 'all', label: '全部' },
+	{ key: 'pending', label: '待签约' },
+	{ key: 'live', label: '在租' },
+	{ key: 'past', label: '历史' },
+]
+const TAB_STATUS: Record<Exclude<TabKey, 'all'>, LeaseStatus[]> = {
+	pending: ['pending_sign'],
+	live: ['signed', 'active'],
+	past: ['completed', 'terminated', 'closed', 'declined', 'expired'],
+}
+const tab = ref<TabKey>('all')
+
+function inTab(s: LeaseStatus, k: TabKey): boolean {
+	return k === 'all' || TAB_STATUS[k].includes(s)
+}
+
+const counts = computed<Record<TabKey, number>>(() => ({
+	all: rows.value.length,
+	pending: rows.value.filter((c) => inTab(c.status, 'pending')).length,
+	live: rows.value.filter((c) => inTab(c.status, 'live')).length,
+	past: rows.value.filter((c) => inTab(c.status, 'past')).length,
+}))
+
 const filtered = computed(() => {
 	const kw = keyword.value.trim().toLowerCase()
-	if (!kw) return rows.value
-	return rows.value.filter(
-		(c) =>
+	return rows.value.filter((c) => {
+		if (!inTab(c.status, tab.value)) return false
+		if (!kw) return true
+		return (
 			(c.contract_no || '').toLowerCase().includes(kw) ||
 			(c.property || '').toLowerCase().includes(kw) ||
 			(c.room_no || '').toLowerCase().includes(kw)
-	)
+		)
+	})
+})
+
+const emptyText = computed(() => {
+	if (keyword.value.trim()) return '无匹配合同'
+	if (tab.value !== 'all') return '该分类暂无合同'
+	return '暂无合同'
 })
 
 async function load() {
@@ -90,6 +133,15 @@ function goDetail(id: number) {
 .ct__head { padding: $ry-space-sm $ry-space-md; }
 .ct__search { height: 72rpx; background: $ry-bg-elevated; border-radius: $ry-radius-md; padding: 0 $ry-space-md; color: $ry-text-primary; font-size: $ry-font-base; }
 .ct__search-ph { color: $ry-text-placeholder; }
+.ct__tabs { display: flex; gap: $ry-space-sm; margin-top: $ry-space-sm; }
+.ct__tab {
+	padding: 8rpx $ry-space-md;
+	border-radius: 999rpx;
+	background: $ry-bg-elevated;
+	color: $ry-text-secondary;
+	font-size: $ry-font-sm;
+	&--on { background: $ry-color-primary; color: #fff; font-weight: 600; }
+}
 .ct__scroll { flex: 1; padding: 0 $ry-space-md $ry-space-md; box-sizing: border-box; }
 .ct__row1 { display: flex; justify-content: space-between; align-items: center; }
 .ct__room { font-size: $ry-font-base; font-weight: 600; }

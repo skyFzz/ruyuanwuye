@@ -200,6 +200,12 @@
 			}
 		},
 		{
+			"path": "pages/me/contract_text",
+			"style": {
+				"navigationBarTitleText": "合同要点"
+			}
+		},
+		{
 			"path": "pages/lease/contract_web",
 			"style": {
 				"navigationBarTitleText": "完整合同"

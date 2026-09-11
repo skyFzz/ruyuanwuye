@@ -85,7 +85,7 @@ export const myLeaseApi = {
 	// 本人拒签（带原因）——走 /api/leases/{id}/decline（RequireAuth）。
 	decline: (id: number, reason = '') =>
 		http.post<{ message: string }>(EP.leaseDeclineById(id), { reason }),
-	// 合同 HTML（小程序内 rich-text 内联预览，签约前阅读摘要）。后端未就绪时抛错，页面回落结构化摘要。
+	// 合同要点 HTML（rich-text 摘要，签约前后都可看；后端按 tenant_customer_id 校验归属）。
 	contractHtml: (id: number) => http.get<{ html: string }>(EP.myLeaseContractHtml(id)),
 	// 完整合同网页 token（web-view 不带会话 → 先取短期 token，再拼到 contract-page URL）。
 	contractPageToken: (id: number) => http.get<{ token: string }>(EP.myLeaseContractPageToken(id)),
