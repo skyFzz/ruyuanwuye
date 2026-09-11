@@ -1,0 +1,9 @@
+{
+  "name": "ruyuanwuye",
+  "version": "1.0.0",
+  "description": "如元员工端微信小程序（报销/审批）",
+  "dependencies": {
+    "pinia": "^2.1.7",
+    "wot-design-uni": "^1.3.10"
+  }
+}

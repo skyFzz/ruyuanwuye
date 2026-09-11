@@ -1,0 +1,26 @@
+{
+	"id": "ry-ui",
+	"displayName": "如元共享原语组件",
+	"version": "1.0.0",
+	"description": "如元员工/客户端共享的低层 UI 原语（导航条、状态徽章、空态、列表骨架、表单字段、媒体选择）",
+	"keywords": ["ry-ui"],
+	"engines": { "HBuilderX": "^3.6.0" },
+	"dcloudext": {
+		"type": "component-vue",
+		"sale": { "regular": { "price": "0.00" }, "sourcecode": { "price": "0.00" } },
+		"contact": { "qq": "" },
+		"declaration": { "ads": "无", "data": "无", "permissions": "无" }
+	},
+	"uni_modules": {
+		"dependencies": [],
+		"encrypt": [],
+		"platforms": {
+			"cloud": { "tcb": "y", "aliyun": "y" },
+			"client": {
+				"App": { "app-vue": "y", "app-nvue": "u" },
+				"H5-mobile": { "Safari": "y", "Android Browser": "y" },
+				"小程序": { "微信": "y" }
+			}
+		}
+	}
+}

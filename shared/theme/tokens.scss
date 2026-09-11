@@ -1,0 +1,38 @@
+/* 如元设计 token —— 暗色 + 橙（承接旧 uniproject/uni.scss，放大圆角/间距）
+ * 两端（员工/客户）共用此文件；员工端偏工具属性（高信息密度）。 */
+
+/* 行为色 */
+$ry-color-primary: #E8713A;   // 橙：主按钮 / 激活
+$ry-color-success: #34C759;
+$ry-color-warning: #FF9F0A;
+$ry-color-error:   #FF453A;
+
+/* 文字 */
+$ry-text-primary:     #FFFFFF;
+$ry-text-secondary:   #AEAEB2;
+$ry-text-placeholder: #636366;
+$ry-text-disable:     #48484A;
+
+/* 背景 */
+$ry-bg-base:     #1C1C1E;   // 页面底
+$ry-bg-elevated: #2C2C2E;   // 卡片
+$ry-bg-hover:    #3A3A3C;
+$ry-bg-mask:     rgba(0, 0, 0, 0.7);
+$ry-border-color:#3A3A3C;
+
+/* 圆角（比旧版 2-6px 放大，去廉价感） */
+$ry-radius-sm: 8rpx;
+$ry-radius-md: 16rpx;
+$ry-radius-lg: 24rpx;
+
+/* 间距 */
+$ry-space-xs: 8rpx;
+$ry-space-sm: 16rpx;
+$ry-space-md: 24rpx;
+$ry-space-lg: 32rpx;
+
+/* 字号 */
+$ry-font-sm: 24rpx;
+$ry-font-base: 28rpx;
+$ry-font-lg: 32rpx;
+$ry-font-xl: 40rpx;

@@ -1,0 +1,272 @@
+{
+	"easycom": {
+		"autoscan": true,
+		"custom": {
+			"^wd-(.*)": "@/uni_modules/wot-design-uni/components/wd-$1/wd-$1.vue",
+			"^Ry(.*)": "@/uni_modules/ry-ui/components/Ry$1/Ry$1.vue"
+		}
+	},
+	"pages": [
+		{
+			"path": "pages/me/index",
+			"style": {
+				"navigationBarTitleText": "我的",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/home/index",
+			"style": {
+				"navigationBarTitleText": "如元",
+				"navigationStyle": "custom",
+				"enablePullDownRefresh": true
+			}
+		},
+		{
+			"path": "pages/collect/index",
+			"style": {
+				"navigationBarTitleText": "我的收藏",
+				"enablePullDownRefresh": true
+			}
+		},
+		{
+			"path": "pages/message/list",
+			"style": {
+				"navigationBarTitleText": "消息"
+			}
+		},
+		{
+			"path": "pages/auth/login",
+			"style": {
+				"navigationBarTitleText": "登录",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/auth/agreement",
+			"style": {
+				"navigationBarTitleText": "用户协议与隐私"
+			}
+		},
+		{
+			"path": "pages/minsu/list",
+			"style": {
+				"navigationBarTitleText": "民宿",
+				"navigationStyle": "custom",
+				"enablePullDownRefresh": true
+			}
+		},
+		{
+			"path": "pages/minsu/detail",
+			"style": {
+				"navigationBarTitleText": "民宿详情",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/hotel/list",
+			"style": {
+				"navigationBarTitleText": "酒店",
+				"navigationStyle": "custom",
+				"enablePullDownRefresh": true
+			}
+		},
+		{
+			"path": "pages/hotel/detail",
+			"style": {
+				"navigationBarTitleText": "酒店详情",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/rent/list",
+			"style": {
+				"navigationBarTitleText": "出租",
+				"navigationStyle": "custom",
+				"enablePullDownRefresh": true
+			}
+		},
+		{
+			"path": "pages/rent/detail",
+			"style": {
+				"navigationBarTitleText": "出租详情",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/sale/list",
+			"style": {
+				"navigationBarTitleText": "出售",
+				"navigationStyle": "custom",
+				"enablePullDownRefresh": true
+			}
+		},
+		{
+			"path": "pages/sale/detail",
+			"style": {
+				"navigationBarTitleText": "出售详情",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/room/list",
+			"style": {
+				"navigationBarTitleText": "房源",
+				"enablePullDownRefresh": true
+			}
+		},
+		{
+			"path": "pages/room/detail",
+			"style": {
+				"navigationBarTitleText": "房源详情",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/room/homestay",
+			"style": {
+				"navigationBarTitleText": "民宿预订",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/room/homestay_list",
+			"style": {
+				"navigationBarTitleText": "民宿",
+				"enablePullDownRefresh": true
+			}
+		},
+		{
+			"path": "pages/room/store_online",
+			"style": {
+				"navigationBarTitleText": "在线门店"
+			}
+		},
+		{
+			"path": "pages/order/create",
+			"style": {
+				"navigationBarTitleText": "确认订单"
+			}
+		},
+		{
+			"path": "pages/order/list",
+			"style": {
+				"navigationBarTitleText": "我的订单",
+				"enablePullDownRefresh": true
+			}
+		},
+		{
+			"path": "pages/order/detail",
+			"style": {
+				"navigationBarTitleText": "预订详情"
+			}
+		},
+		{
+			"path": "pages/pay/index",
+			"style": {
+				"navigationBarTitleText": "收银台"
+			}
+		},
+		{
+			"path": "pages/me/identity",
+			"style": {
+				"navigationBarTitleText": "实名认证"
+			}
+		},
+		{
+			"path": "pages/me/bills",
+			"style": {
+				"navigationBarTitleText": "我的账单",
+				"enablePullDownRefresh": true
+			}
+		},
+		{
+			"path": "pages/me/bill_detail",
+			"style": {
+				"navigationBarTitleText": "账单详情"
+			}
+		},
+		{
+			"path": "pages/me/contracts",
+			"style": {
+				"navigationBarTitleText": "我的合同",
+				"enablePullDownRefresh": true
+			}
+		},
+		{
+			"path": "pages/me/contract_detail",
+			"style": {
+				"navigationBarTitleText": "合同详情"
+			}
+		},
+		{
+			"path": "pages/lease/contract_web",
+			"style": {
+				"navigationBarTitleText": "完整合同"
+			}
+		},
+		{
+			"path": "pages/me/points",
+			"style": {
+				"navigationBarTitleText": "我的积分"
+			}
+		},
+		{
+			"path": "pages/me/coupons",
+			"style": {
+				"navigationBarTitleText": "优惠券"
+			}
+		},
+		{
+			"path": "pages/me/redpacket",
+			"style": {
+				"navigationBarTitleText": "红包"
+			}
+		},
+		{
+			"path": "pages/me/feedback",
+			"style": {
+				"navigationBarTitleText": "意见反馈"
+			}
+		},
+		{
+			"path": "pages/me/settings",
+			"style": {
+				"navigationBarTitleText": "设置"
+			}
+		},
+		{
+			"path": "pages/message/detail",
+			"style": {
+				"navigationBarTitleText": "会话"
+			}
+		},
+		{ "path": "pages/emp/login/index", "style": { "navigationBarTitleText": "员工登录", "navigationStyle": "custom" } },
+		{ "path": "pages/emp/workbench/index", "style": { "navigationBarTitleText": "工作台", "enablePullDownRefresh": true } },
+		{ "path": "pages/emp/me/index", "style": { "navigationBarTitleText": "我的（员工）" } },
+		{ "path": "pages/emp/expense/list", "style": { "navigationBarTitleText": "报销单", "enablePullDownRefresh": true } },
+		{ "path": "pages/emp/expense/submit", "style": { "navigationBarTitleText": "申请报销" } },
+		{ "path": "pages/emp/expense/detail", "style": { "navigationBarTitleText": "报销详情" } },
+		{ "path": "pages/emp/expense/edit", "style": { "navigationBarTitleText": "修改报销单" } },
+		{ "path": "pages/emp/expense/inbox", "style": { "navigationBarTitleText": "待我审批", "enablePullDownRefresh": true } },
+		{ "path": "pages/emp/issue/list", "style": { "navigationBarTitleText": "问题反馈", "enablePullDownRefresh": true } },
+		{ "path": "pages/emp/issue/submit", "style": { "navigationBarTitleText": "提交反馈" } },
+		{ "path": "pages/emp/issue/thread", "style": { "navigationBarTitleText": "反馈详情" } },
+		{ "path": "pages/emp/admin/announcements", "style": { "navigationBarTitleText": "系统公告", "enablePullDownRefresh": true } },
+		{ "path": "pages/emp/order/list", "style": { "navigationBarTitleText": "短租订单", "enablePullDownRefresh": true } },
+		{ "path": "pages/emp/order/detail", "style": { "navigationBarTitleText": "订单详情" } },
+		{ "path": "pages/emp/lease/list", "style": { "navigationBarTitleText": "长租合同", "enablePullDownRefresh": true } },
+		{ "path": "pages/emp/lease/create", "style": { "navigationBarTitleText": "新建合同" } },
+		{ "path": "pages/emp/lease/detail", "style": { "navigationBarTitleText": "合同详情" } },
+		{ "path": "pages/emp/room/browse", "style": { "navigationBarTitleText": "全部房源", "enablePullDownRefresh": true } },
+		{ "path": "pages/emp/project/edit", "style": { "navigationBarTitleText": "项目" } },
+		{ "path": "pages/emp/admin/employees", "style": { "navigationBarTitleText": "员工管理" } },
+		{ "path": "pages/emp/admin/audit", "style": { "navigationBarTitleText": "审计日志" } }
+	],
+	"globalStyle": {
+		"navigationBarTextStyle": "white",
+		"navigationBarTitleText": "如元",
+		"navigationBarBackgroundColor": "#1C1C1E",
+		"backgroundColor": "#1C1C1E"
+	}
+}

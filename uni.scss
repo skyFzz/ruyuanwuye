@@ -1,0 +1,13 @@
+/* uni-app 全局 scss 变量入口 —— 复用 shared 设计 token */
+@import '@/shared/theme/tokens.scss';
+
+/* 兼容 uni 内置变量命名（部分内置组件会引用） */
+$uni-color-primary: $ry-color-primary;
+$uni-color-success: $ry-color-success;
+$uni-color-warning: $ry-color-warning;
+$uni-color-error: $ry-color-error;
+$uni-text-color: $ry-text-primary;
+$uni-text-color-grey: $ry-text-secondary;
+$uni-bg-color: $ry-bg-base;
+$uni-bg-color-grey: $ry-bg-elevated;
+$uni-border-color: $ry-border-color;
