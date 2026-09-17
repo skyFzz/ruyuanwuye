@@ -17,16 +17,11 @@
 					<text class="sd__price">{{ wan(detail.total_price) }}<text class="sd__wan">万</text></text>
 					<text v-if="detail.unit_price" class="sd__uprice">{{ detail.unit_price }} 元/㎡</text>
 				</view>
-				<text class="sd__spec">{{ detail.layout }} · {{ detail.area }}㎡{{ detail.floor ? ' · ' + detail.floor : '' }}</text>
+				<text v-if="spec" class="sd__spec">{{ spec }}</text>
 				<text class="sd__title">{{ detail.title }}</text>
 
-				<view class="sd__facts">
-					<view class="sd__fact"><text class="sd__fact-k">户型</text><text class="sd__fact-v">{{ detail.layout }}</text></view>
-					<view class="sd__fact"><text class="sd__fact-k">建面</text><text class="sd__fact-v">{{ detail.area }}㎡</text></view>
-					<view class="sd__fact"><text class="sd__fact-k">朝向</text><text class="sd__fact-v">{{ detail.toward }}</text></view>
-					<view class="sd__fact"><text class="sd__fact-k">楼层</text><text class="sd__fact-v">{{ detail.floor }}</text></view>
-					<view class="sd__fact"><text class="sd__fact-k">建成</text><text class="sd__fact-v">{{ detail.year_built }}年</text></view>
-					<view class="sd__fact"><text class="sd__fact-k">产权</text><text class="sd__fact-v">{{ detail.ownership }}</text></view>
+				<view v-if="facts.length" class="sd__facts">
+					<view v-for="f in facts" :key="f.k" class="sd__fact"><text class="sd__fact-k">{{ f.k }}</text><text class="sd__fact-v">{{ f.v }}</text></view>
 				</view>
 				<view v-if="detail.tax_note" class="sd__tax">{{ detail.tax_note }}</view>
 
@@ -86,6 +81,25 @@ const markers = ref<any[]>([])
 function wan(yuan: number): string {
 	return (Math.round((yuan / 10000) * 10) / 10).toString()
 }
+// 真实挂牌只录 户型/建面/朝向/楼层（建成年份、产权系统里没有），空格子就不摆：
+// 原来这六格是写死的，接了真实后端后会渲染出「建成 年」和一格空白产权。
+const facts = computed(() => {
+	const d = detail.value
+	if (!d) return [] as { k: string; v: string }[]
+	return [
+		{ k: '户型', v: d.layout || '' },
+		{ k: '建面', v: d.area ? `${d.area}㎡` : '' },
+		{ k: '朝向', v: d.toward || '' },
+		{ k: '楼层', v: d.floor || '' },
+		{ k: '建成', v: d.year_built ? `${d.year_built}年` : '' },
+		{ k: '产权', v: d.ownership || '' },
+	].filter((f) => !!f.v)
+})
+const spec = computed(() => {
+	const d = detail.value
+	if (!d) return ''
+	return [d.layout, d.area ? `${d.area}㎡` : '', d.floor].filter(Boolean).join(' · ')
+})
 const address = computed(() => {
 	const d = detail.value
 	if (!d) return ''

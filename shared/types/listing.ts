@@ -205,6 +205,12 @@ export interface BackendUnitDetail extends BackendRoomTypeDetail {
 	price: number // 按 mode：日均价 / 长租价 / 挂牌价
 	price_unit: string // 晚 | 月 | 总价
 	status: string
+	// 出售专有：来自该套房的在售挂牌（sale_.listing），后台「出售挂牌」按套录入。
+	// 房型只有模板面积和「X室X厅」，没有朝向/楼层/卖点，所以出售一律以这几项为准。
+	layout?: string // 户型，如 3室2厅
+	orientation?: string // 朝向
+	floor_desc?: string // 楼层描述，如 中楼层/共18层
+	highlight?: string // 卖点，如 满五唯一，近地铁
 	// 房间自己的相册（有则覆盖房型相册，后端已按此优先级合并）。
 	images?: BackendMedia[]
 }

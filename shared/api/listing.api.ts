@@ -177,6 +177,8 @@ function unitToRent(c: BackendUnitCard): RentListItem {
 	}
 }
 function unitToSale(c: BackendUnitCard): SaleListItem {
+	// 卡片的 area 是挂牌的建筑面积（后端优先取挂牌，房型面积只是模板），所以单价能算。
+	const area = c.area_sqm ?? 0
 	return {
 		line: 'sale',
 		id: c.room_id,
@@ -185,7 +187,8 @@ function unitToSale(c: BackendUnitCard): SaleListItem {
 		district: c.district,
 		address: c.address,
 		total_price: c.price,
-		area: c.area_sqm ?? 0,
+		unit_price: area > 0 && c.price > 0 ? Math.round(c.price / area) : undefined,
+		area,
 		layout: layoutOf(c.bedrooms, c.living_rooms),
 	}
 }
@@ -241,7 +244,10 @@ function unitToRentDetail(d: BackendUnitDetail): RentDetail {
 		tags: amenityTags(d.amenities),
 	}
 }
+// 出售详情：户型/朝向/楼层/卖点走挂牌（按套录入的销售口径），房型的「X室X厅」只做兜底。
+// 单价由 总价 ÷ 建面 算出 —— 后端不存这个数，但二手房页面没有单价就少了半张脸。
 function unitToSaleDetail(d: BackendUnitDetail): SaleDetail {
+	const area = d.area_sqm ?? 0
 	return {
 		line: 'sale',
 		id: d.room_id,
@@ -249,10 +255,13 @@ function unitToSaleDetail(d: BackendUnitDetail): SaleDetail {
 		address: d.address,
 		district: d.district,
 		images: galleryOf(d.images, d.cover_url),
-		desc: d.description || undefined,
+		desc: d.description || d.highlight || undefined,
 		total_price: d.price,
-		area: d.area_sqm ?? 0,
-		layout: layoutOf(d.bedrooms, d.living_rooms),
+		unit_price: area > 0 && d.price > 0 ? Math.round(d.price / area) : undefined,
+		area,
+		layout: d.layout || layoutOf(d.bedrooms, d.living_rooms),
+		toward: d.orientation || undefined,
+		floor: d.floor_desc || undefined,
 	}
 }
 function rtToHotelRoomType(rt: BackendRoomTypeDetail): HotelRoomType {

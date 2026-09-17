@@ -16,6 +16,35 @@
 
 ---
 
+## [2.10.1]（versionCode 286）— 待上线
+
+**主题：出售房源详情说人话。** 后台新增的「出售挂牌」按套录入 建面/户型/朝向/楼层/卖点，
+后端 `GET /api/browse/sale/{room_id}` 本版起下发这些字段（`layout`/`orientation`/`floor_desc`/`highlight`，
+面积优先取挂牌而非房型模板）→ 小程序照着用，不再拿房型模板凑。
+
+### 变更 (Changed)
+
+- `shared/types/listing.ts`：`BackendUnitDetail` 补出售专有字段
+  `layout`/`orientation`/`floor_desc`/`highlight`（均 optional，仅出售下发）。
+- `shared/api/listing.api.ts`：`unitToSaleDetail` 的 户型 改取挂牌 `layout`（房型的「X室X厅」只做兜底）、
+  朝向取 `orientation`、楼层取 `floor_desc`、房源介绍在房型没写介绍时退回 `highlight`（卖点）。
+  列表/详情都补 `unit_price = 总价 ÷ 建面`（后端不存单价；面积现在是挂牌的建面，算得准）。
+
+### 修复 (Fixed)
+
+- **出售详情的「基本信息」六格是写死的**（`pages/sale/detail.vue`）：接真实后端后系统里没有
+  建成年份/产权，于是页面上出现一格「建成 年」和一格空白产权，朝向/楼层也常是空白。
+  改成按有值渲染（`facts` computed 过滤空值），标题下方的一行摘要同样跳过空项。
+- 面积口径：详情/卡片的 `area` 此前是房型模板面积（一套挂牌 88.5㎡ 的房子显示成房型的 60㎡），
+  后端已改为优先取挂牌建面，前端随之算对单价。
+
+### 后端依赖
+
+已实现（本仓对应 ruyuancloud：`internal/browse/browse.go` 的 `Sale`/`UnitDetail`
++ `internal/sale`「出售挂牌」后台）。⚠️ 生产 `sale_.listing` 为空 → 出售线在后台挂牌之后才有房源。
+
+---
+
 ## [2.10.0]（versionCode 285）— 待上线
 
 **主题：把预订链恢复上线并做对。** 首页（房源入口）2.1.1 因过审驳回「页面无具体运营内容」整块下线，
