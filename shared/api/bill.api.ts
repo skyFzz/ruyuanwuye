@@ -19,8 +19,10 @@ import type {
 function toListItem(b: MyLeaseBill): BillListItem {
 	const scope = [b.property, b.room_no].filter(Boolean).join(' ')
 	const what = b.kind_label + (b.period ? `（${b.period}）` : '')
+	// waived(减免) 与 cancelled(合同解约后终止的期次) 都不再需要租客付钱 → 'closed'。
+	// 漏掉 cancelled 会让它落到 'pending'，于是「我的账单」给一笔已终止的期次显示「去支付」。
 	const status: BillListItem['status'] =
-		b.status === 'paid' ? 'paid' : b.status === 'waived' ? 'closed' : 'pending'
+		b.status === 'paid' ? 'paid' : b.status === 'waived' || b.status === 'cancelled' ? 'closed' : 'pending'
 	return {
 		id: b.id, // = lease_bill_id（支付对象）
 		desc: [scope, what].filter(Boolean).join(' · '),

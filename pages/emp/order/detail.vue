@@ -24,6 +24,23 @@
 					<view class="od__kv"><text class="od__k">开票金额</text><text class="od__v">{{ d.invoice_amount != null ? '¥' + money(d.invoice_amount) : '—' }}</text></view>
 				</RyCard>
 
+				<!-- 路客云（PMS）同步：仅当该房间映射到路客云时后端才下发 d.pms。
+					 订单确认后由后端后台任务推给路客云；这里只读状态 + 一个人工重试出口。 -->
+				<template v-if="d.pms">
+					<view class="od__sec-title">路客云同步</view>
+					<RyCard>
+						<view class="od__kv">
+							<text class="od__k">状态</text>
+							<RyStatusTag :label="pmsLabel(d.pms.state)" :type="pmsType(d.pms.state)" />
+						</view>
+						<view v-if="d.pms.pms_order_id" class="od__kv"><text class="od__k">路客云单号</text><text class="od__v" user-select>{{ d.pms.pms_order_id }}</text></view>
+						<view v-if="d.pms.updated_at" class="od__kv"><text class="od__k">更新</text><text class="od__v">{{ d.pms.updated_at }}</text></view>
+						<text v-if="d.pms.last_error && d.pms.state !== 'synced' && d.pms.state !== 'cancelled'" class="od__pms-err">{{ d.pms.last_error }}</text>
+						<text v-if="d.pms.state === 'pending'" class="od__pms-hint">已排队，后台会自动推送到路客云{{ d.pms.attempts > 0 ? `（已尝试 ${d.pms.attempts} 次，稍后自动重试）` : '' }}</text>
+						<button v-if="canPmsRetry" class="od__pms-retry" :loading="pmsRetrying" :disabled="pmsRetrying" @tap="doPmsRetry">{{ d.pms.state === 'cancel_failed' ? '重试撤单' : '重试同步' }}</button>
+					</RyCard>
+				</template>
+
 				<view v-if="d.note" class="od__sec-title">备注</view>
 				<RyCard v-if="d.note"><text class="od__note">{{ d.note }}</text></RyCard>
 
@@ -59,7 +76,11 @@ import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { ensureAuth } from '@/shared/composables/useAuthGuard'
 import { reservationApi } from '@/shared/api/booking.api'
-import { RES_STATUS_LABEL, resStatusType, PAY_METHODS, type ReservationDetail, type Occupant } from '@/shared/types/booking'
+import {
+	RES_STATUS_LABEL, resStatusType, PAY_METHODS, PMS_SYNC_LABEL, pmsSyncType, pmsSyncNeedsHuman,
+	type ReservationDetail, type Occupant, type PmsSyncState,
+} from '@/shared/types/booking'
+import { useAuthStore } from '@/shared/stores/auth'
 import { formatMoney } from '@/shared/utils/format'
 import { ApiError } from '@/shared/types/api'
 
@@ -73,6 +94,12 @@ const money = formatMoney
 const statusLabel = (s: any) => RES_STATUS_LABEL[s] ?? s
 const statusType = resStatusType
 const payLabel = (m: any) => PAY_METHODS.find((x) => x.value === m)?.label ?? '—'
+const pmsLabel = (s: PmsSyncState) => PMS_SYNC_LABEL[s] ?? s
+const pmsType = pmsSyncType
+const auth = useAuthStore()
+const pmsRetrying = ref(false)
+// 重试只对「需要人处理」的三个状态开放，且要 booking.manage（后端同样把关）。
+const canPmsRetry = computed(() => !!d.value?.pms && pmsSyncNeedsHuman(d.value.pms.state) && auth.has('booking.manage'))
 
 // 仅未入住的活动预订可办理入住（已入住/退房/取消不显示）。
 const canCheckIn = computed(() => !!d.value && (d.value.status === 'confirmed' || d.value.status === 'held'))
@@ -100,6 +127,42 @@ onLoad(async (q) => {
 		loading.value = false
 	}
 })
+
+// 路客云同步重试。unknown = 上次推单结果不明（超时/路客云异常），路客云那边**可能已经
+// 建了单**，而它没有按我方单号查单的接口 —— 盲目重试会给客人订出两间房，所以先让员工
+// 确认已在路客云核对过。failed / cancel_failed 是路客云明确拒绝，重试没有这个风险。
+function doPmsRetry() {
+	const state = d.value?.pms?.state
+	if (!state) return
+	if (state === 'unknown') {
+		uni.showModal({
+			title: '请先到路客云核对',
+			content: `上次推送结果不明，路客云可能已生成该订单（外部单号 ${no.value}）。确认路客云里没有这张订单后再重试，否则会重复建单。`,
+			confirmText: '已核对，重试',
+			cancelText: '取消',
+			success: (r) => { if (r.confirm) runPmsRetry() },
+		})
+		return
+	}
+	runPmsRetry()
+}
+
+async function runPmsRetry() {
+	pmsRetrying.value = true
+	try {
+		const res = await reservationApi.pmsRetry(no.value)
+		if (d.value?.pms) {
+			d.value.pms.state = res.state
+			d.value.pms.attempts = 0
+			d.value.pms.last_error = ''
+		}
+		uni.showToast({ title: '已重新排队，稍后刷新查看', icon: 'none' })
+	} catch (e: any) {
+		uni.showToast({ title: e?.message || '重试失败', icon: 'none' })
+	} finally {
+		pmsRetrying.value = false
+	}
+}
 
 async function onVerified() {
 	showVerify.value = false
@@ -138,6 +201,9 @@ async function doCheckIn() {
 .od__sec-row { display: flex; justify-content: space-between; align-items: baseline; margin: $ry-space-md 0 $ry-space-sm; }
 .od__sec-row .od__sec-title { margin: 0; }
 .od__sec-add { color: $ry-color-primary; font-size: $ry-font-sm; }
+.od__pms-err { display: block; color: $ry-color-error; font-size: $ry-font-sm; line-height: 1.5; margin-top: $ry-space-sm; }
+.od__pms-hint { display: block; color: $ry-text-secondary; font-size: $ry-font-sm; line-height: 1.5; margin-top: $ry-space-sm; }
+.od__pms-retry { margin-top: $ry-space-md; background: $ry-color-primary; color: #fff; height: 80rpx; line-height: 80rpx; border-radius: 999rpx; font-size: $ry-font-base; &::after { border: none; } &[disabled] { opacity: 0.5; } }
 .od__occ { display: flex; justify-content: space-between; align-items: center; }
 .od__occ-name { font-size: $ry-font-base; font-weight: 600; color: $ry-text-primary; }
 .od__occ-id { display: block; color: $ry-text-secondary; font-size: $ry-font-sm; margin-top: 4rpx; }

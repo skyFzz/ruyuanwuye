@@ -7,9 +7,6 @@
 			<RyIcon name="search" :size="32" color="#636366" />
 			<text class="home__search-ph">搜索小区 / 商圈 / 地铁</text>
 		</view>
-		<!-- 住期：选了就带进列表/详情，卡片上的价也换成这段日期的真实报价 -->
-		<RyStayBar v-model:check-in="checkIn" v-model:check-out="checkOut" @change="load" />
-
 		<scroll-view scroll-y class="home__scroll">
 			<!-- 首图轮播 = 真实在售房源的封面。原来这里是 mock banner（picsum.photos 随机图）：
 				 既过不了小程序的 request 域名白名单，也是明摆着的占位图。 -->
@@ -20,9 +17,16 @@
 				</swiper-item>
 			</swiper>
 
-			<!-- 四业务线入口 -->
+			<!-- ══ 订房（短租：民宿 / 酒店，按晚预订）══
+				 首页分成两块生意：订房 与 租房·买房。住期、按晚价、在线下单只属于订房这一块。 -->
+			<view class="home__biz">
+				<text class="home__biz-title">订房</text>
+				<text class="home__biz-sub">民宿 · 酒店　按晚预订，在线支付</text>
+			</view>
+			<!-- 住期：选了就带进订房的列表/详情，卡片上的价也换成这段日期的真实报价 -->
+			<view class="home__stay"><RyStayBar v-model:check-in="checkIn" v-model:check-out="checkOut" @change="load" /></view>
 			<view class="home__lines">
-				<view v-for="b in lines" :key="b.line" class="home__line" hover-class="home__line--hover" @tap="goLine(b.line)">
+				<view v-for="b in stayLines" :key="b.line" class="home__line" hover-class="home__line--hover" @tap="goStay(b.line)">
 					<view class="home__line-icon"><RyIcon :name="b.icon" :size="52" color="#E8713A" /></view>
 					<text class="home__line-name">{{ b.name }}</text>
 					<text class="home__line-desc">{{ b.desc }}</text>
@@ -33,7 +37,7 @@
 			<view class="home__sec">
 				<view class="home__sec-head">
 					<text class="home__sec-title">民宿精选</text>
-					<text class="home__sec-more" @tap="goLine('minsu')">全部 ›</text>
+					<text class="home__sec-more" @tap="goStay('minsu')">全部 ›</text>
 				</view>
 				<RyListSkeleton v-if="loading" :rows="2" />
 				<view v-else class="home__minsu">
@@ -49,10 +53,10 @@
 			</view>
 
 			<!-- 酒店推荐 -->
-			<view class="home__sec home__sec--last">
+			<view class="home__sec">
 				<view class="home__sec-head">
 					<text class="home__sec-title">酒店推荐</text>
-					<text class="home__sec-more" @tap="goLine('hotel')">全部 ›</text>
+					<text class="home__sec-more" @tap="goStay('hotel')">全部 ›</text>
 				</view>
 				<RyListSkeleton v-if="loading" :rows="2" />
 				<view v-else v-for="h in hotel" :key="h.id" class="home__hotel" hover-class="home__hotel--hover" @tap="goDetail('hotel', h.id)">
@@ -66,6 +70,19 @@
 					</view>
 				</view>
 			</view>
+
+			<!-- ══ 租房 · 买房（长租：看房、留资、签约）══ 这一块没有住期，也没有在线下单。 -->
+			<view class="home__biz home__biz--second">
+				<text class="home__biz-title">租房 · 买房</text>
+				<text class="home__biz-sub">长租公寓　看房留资，签约入住</text>
+			</view>
+			<view class="home__lines home__sec--last">
+				<view v-for="b in estateLines" :key="b.line" class="home__line" hover-class="home__line--hover" @tap="goEstate(b.line)">
+					<view class="home__line-icon"><RyIcon :name="b.icon" :size="52" color="#E8713A" /></view>
+					<text class="home__line-name">{{ b.name }}</text>
+					<text class="home__line-desc">{{ b.desc }}</text>
+				</view>
+			</view>
 		</scroll-view>
 	</view>
 </template>
@@ -73,11 +90,16 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { onShow, onPullDownRefresh } from '@dcloudio/uni-app'
-import { listingApi } from '@/shared/api/listing.api'
+import { stayApi } from '@/shared/api/stay.api'
 import { daysBetween } from '@/shared/utils/date'
-import { BIZ_LINES, listPath, detailPath, type BizLine, type MinsuListItem, type HotelListItem } from '@/shared/types/listing'
+import { listPath, detailPath, type BizLine } from '@/shared/types/listing'
+import { STAY_LINES, type MinsuListItem, type HotelListItem } from '@/shared/types/stay'
+import { ESTATE_LINES } from '@/shared/types/estate'
 
-const lines = BIZ_LINES
+// 首页是两块生意的门面，所以这里（也只有这里）同时认识两条线 —— 但只拿它们的入口清单；
+// 房源数据只加载订房这一块的。
+const stayLines = STAY_LINES
+const estateLines = ESTATE_LINES
 const minsu = ref<MinsuListItem[]>([])
 const hotel = ref<HotelListItem[]>([])
 const loading = ref(false)
@@ -99,7 +121,7 @@ async function load() {
 	loading.value = true
 	try {
 		const stay = nights.value > 0 ? { check_in: checkIn.value, check_out: checkOut.value } : {}
-		const [ms, ht] = await Promise.all([listingApi.minsuList(stay), listingApi.hotelList(stay)])
+		const [ms, ht] = await Promise.all([stayApi.minsuList(stay), stayApi.hotelList(stay)])
 		minsu.value = ms.slice(0, 4)
 		hotel.value = ht.slice(0, 2)
 	} catch (e: any) {
@@ -120,11 +142,16 @@ onPullDownRefresh(async () => {
 // 住期跟着跳转带走，客人不必在下一页重选。
 const stayQuery = computed(() => (nights.value > 0 ? `check_in=${checkIn.value}&check_out=${checkOut.value}` : ''))
 function goSearch() {
-	goLine('minsu')
+	goStay('minsu')
 }
-function goLine(line: BizLine) {
+// 订房：住期跟着走。
+function goStay(line: BizLine) {
 	const q = stayQuery.value ? `?${stayQuery.value}` : ''
 	uni.navigateTo({ url: listPath(line) + q })
+}
+// 租房 · 买房：没有住期这回事，不带。
+function goEstate(line: BizLine) {
+	uni.navigateTo({ url: listPath(line) })
 }
 function goDetail(line: BizLine, id: number) {
 	const q = stayQuery.value ? `&${stayQuery.value}` : ''
@@ -156,12 +183,21 @@ function goDetail(line: BizLine, id: number) {
 }
 .home__banner-txt { color: #fff; font-size: $ry-font-base; font-weight: 600; }
 
-/* 四业务线入口 2×2 */
+/* 两块生意的分区标题 */
+.home__biz { margin-top: $ry-space-lg; margin-bottom: $ry-space-sm; }
+.home__biz--second { margin-top: $ry-space-lg * 1.5; padding-top: $ry-space-lg; border-top: 2rpx solid $ry-border-color; }
+.home__biz-title { display: block; font-size: 40rpx; font-weight: 700; color: $ry-text-primary; }
+.home__biz-sub { display: block; font-size: $ry-font-sm; color: $ry-text-secondary; margin-top: 4rpx; }
+
+/* RyStayBar 自带左右外边距（给列表页顶栏用的）；这里它在已有左右内边距的滚动区里，抵掉。 */
+.home__stay { margin: 0 (-$ry-space-md); }
+
+/* 业务线入口（两列） */
 .home__lines {
 	display: flex;
 	flex-wrap: wrap;
 	gap: $ry-space-sm;
-	margin-top: $ry-space-md;
+	margin-top: $ry-space-sm;
 }
 .home__line {
 	width: calc(50% - #{$ry-space-sm} / 2);

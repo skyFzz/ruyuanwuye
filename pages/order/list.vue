@@ -60,7 +60,7 @@ function goDetail(no: string) {
 }
 function goPay(no: string) {
 	// 只带单号：收银台从服务端订单取金额/住期，且不会为同一住期再 hold 一次。
-	uni.navigateTo({ url: `/pages/pay/index?source=reservation&res_no=${encodeURIComponent(no)}` })
+	uni.navigateTo({ url: `/pages/order/pay?res_no=${encodeURIComponent(no)}` })
 }
 </script>
 

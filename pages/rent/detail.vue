@@ -73,12 +73,12 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { listingApi } from '@/shared/api/listing.api'
+import { estateApi } from '@/shared/api/estate.api'
 import { miscApi } from '@/shared/api/customer.api'
 import { useChat } from '@/shared/composables/useChat'
 import { useLocation, type LatLng } from '@/shared/composables/useLocation'
 import { formatMoney } from '@/shared/utils/format'
-import type { RentDetail } from '@/shared/types/listing'
+import type { RentDetail } from '@/shared/types/estate'
 
 const detail = ref<RentDetail | null>(null)
 const id = ref(0)
@@ -99,7 +99,7 @@ const address = computed(() => {
 onLoad(async (opts) => {
 	id.value = Number(opts?.id || 0)
 	try {
-		detail.value = await listingApi.rentDetail(id.value)
+		detail.value = await estateApi.rentDetail(id.value)
 		resolveLocation()
 	} catch (e: any) {
 		uni.showToast({ title: e?.message || '加载失败', icon: 'none' })

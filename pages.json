@@ -162,9 +162,15 @@
 			}
 		},
 		{
+			"path": "pages/order/pay",
+			"style": {
+				"navigationBarTitleText": "确认支付"
+			}
+		},
+		{
 			"path": "pages/pay/index",
 			"style": {
-				"navigationBarTitleText": "收银台"
+				"navigationBarTitleText": "房租收银台"
 			}
 		},
 		{

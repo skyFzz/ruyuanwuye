@@ -109,7 +109,7 @@ async function onSaved() {
 
 function goPay() {
 	// 只带单号：金额/住期由收银台从服务端订单读，且**不再重复 hold**。
-	uni.navigateTo({ url: `/pages/pay/index?source=reservation&res_no=${encodeURIComponent(no.value)}` })
+	uni.navigateTo({ url: `/pages/order/pay?res_no=${encodeURIComponent(no.value)}` })
 }
 
 async function onCancel() {

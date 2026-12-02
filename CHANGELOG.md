@@ -16,6 +16,139 @@
 
 ---
 
+## [2.11.0]（versionCode 287）— 待上线
+
+**主题：小程序订单接回路客云（PMS）。** 公司的房态、价格都在第三方 PMS「路客云」里维护，路客云同时
+把库存分销给 Booking / 携程 / 美团。旧小程序（uniproject → webpro）对接过它：日历读路客云、付款后把
+订单推过去；2.10.0 重建预订链时这段没带上 —— 日历只看本地价格与本地预订（别的渠道卖掉的晚照样显示
+可订），付了款的订单路客云也不知道。
+
+本版的主体在后端（ruyuancloud `internal/pms`）：对**已映射到路客云**的房间，原有的
+`/api/book/{availability,room-type-availability,quote,hold}` 直接返回路客云的逐晚价与可订状态，占位前
+向路客云实时校验，订单确认后由后端后台任务推给路客云、取消时撤单。**小程序不持有路客云 token、不直连
+路客云**，所以前端只有下面几处小改。未映射的房间行为不变。
+
+方案与取舍见 `CHANGEPLAN.md`（本仓）与 `ruyuancloud/CHANGEPLAN.md`。
+
+### 新增 (Added)
+
+- **员工订单详情「路客云同步」卡片**（`pages/emp/order/detail.vue`）：后端在
+  `GET /api/reservations/{no}` 新下发可选的 `pms`（房间未映射到路客云时没有 → 卡片不显示）。
+  展示状态（待同步 / 同步中 / 已同步 / 待人工核对 / 同步失败 / 待撤单 / 已撤单 / 撤单失败）、
+  路客云单号、最近一次失败原因。
+  - 「同步失败 / 待人工核对 / 撤单失败」三个状态且当前员工有 `booking.manage` 时露出**重试**按钮
+    （`POST /api/pms/orders/{no}/retry`）。
+  - 「待人工核对」= 上次推单结果不明（超时 / 路客云异常），路客云**可能已经建单**，而它没有按我方单号
+    查单的接口 → 重试前先弹确认「请先到路客云核对」，避免给客人订出两间房。
+- `shared/types/booking.ts`：`PmsSync` / `PmsSyncState` / `PMS_SYNC_LABEL` / `pmsSyncType` /
+  `pmsSyncNeedsHuman`；`ReservationDetail.pms?`。
+- `shared/api/endpoints.ts`：`pmsOrderRetry(no)`；`shared/api/booking.api.ts`：`reservationApi.pmsRetry`。
+- 日历不可订原因新增 `pms_unavailable` →「暂不可订」（`UNAVAIL_LABEL`）。路客云联系不上且后端没有
+  够新的日历缓存时下发；不加这条会按兜底显示成「已订」，是在骗人。
+
+### 修复 (Fixed)
+
+- **占位被拒被当成「微信支付暂不可用」**（原 `pages/pay/index.vue`，现订房收银台 `pages/order/pay.vue`）：`bookingApi.hold` 抛错与支付抛错
+  落在同一个 `catch`，默认支付方式是微信 → 房被订走（409）时弹的是「微信支付暂不可用，可改用扫码」，
+  客人改扫码再点一次还是同一个拒单。此问题 2.10.0 就在，接入路客云后更容易撞到（占位前实时校验，房刚
+  在别的渠道卖掉就是 409；路客云不可用是 503）。现在占位单独接住：
+  409 →「该住期已不可订」+「重新选择」（返回详情页）；其它 →「暂时无法预订」+ 后端原文。
+- **从收银台返回后日历仍是旧的**（`pages/minsu/detail.vue`、`pages/hotel/detail.vue`）：新增 `onShow`
+  （首次进入跳过）重拉当月可订与报价 —— 否则被拒后回到详情页，那一晚还显示「可订」。
+  民宿详情的报价逻辑顺带抽成 `refreshQuote()`，并补上「迟到的报价不覆盖已改过的住期」（酒店页原本就有）。
+
+### 变更 (Changed)
+
+- `RyCalendar`：过去的日子不再显示不可订原因（已订/不可订…）。路客云不卖过去的晚，映射房间本月
+  已过的每一格都会带 `closed` 下发，整排「不可订」只是噪音；过去的格子本来就置灰且点不了。
+- `manifest.json`：`versionName` 2.10.1 → 2.11.0，`versionCode` 286 → 287。
+- `pages.json`：新增 `pages/order/pay`（确认支付）；`pages/pay/index` 标题改为「房租收银台」。
+- 客户侧页面**不展示**路客云同步状态：对客人来说订单就是「已确认」。
+
+### 后端依赖
+
+已实现（ruyuancloud，未提交、未部署）：`internal/pms`（路客云客户端 / 日历缓存 / 订单同步任务 / 员工接口）、
+`internal/book/pms.go`（可订与报价叠加路客云）、迁移 `0092_pms_lukeyun.sql`。规格与上线步骤见 `ruyuancloud/CHANGEPLAN.md`、
+`ruyuancloud/CHANGELOG.md`。后端需配置 `LUKEYUN_ACCESS_TOKEN`，为空则整套对接不生效（行为同 2.10.x）。
+
+### 上线决策落地后的后端变化（2026-11-15 第二轮，小程序代码无需再改）
+
+以下都在后端完成，小程序拿到的字段形状不变，但**客人看到的内容会变**，联调时留意：
+
+- **酒店订单不再显示房号**：`GET /api/my/reservations[/{no}]` 的 `room_no` 在酒店订单办理入住前
+  下发的是**房型名**（如「枕江·尊享大床房」），入住后才是房号。`pages/order/list.vue`、
+  `pages/order/detail.vue`、`pages/order/pay.vue` 都是 `楼盘 · room_no` 的拼法，会自然显示成
+  「楼盘 · 房型」。民宿订单（客人自己挑的那一间）照旧显示房号。
+  `POST /api/book/hold` 按房型下单时不再返回 `room_id`（小程序本来就没用它）。
+- **列表卡片 / 详情的价格取路客云**：未选日期时，民宿卡片与详情价、酒店「起价」、酒店各房型价
+  显示路客云未来 30 天内最低的可订晚价，与日历、报价、下单口径一致。
+- **只有已映射路客云的房间才上民宿 / 酒店货架**（后端 `LUKEYUN_REQUIRE_MAPPING`，默认开）：
+  未映射的房间不出现在列表里，直接打开详情是「房源不存在」，日历格显示「未上架」。出租 / 出售不受影响。
+- 酒店详情页不再列出「一间可售房都没有」的房型。
+
+### 两门生意分开：订房 与 租房 · 买房（2026-11-15 第三轮）
+
+北极星是两套自研系统：短租一套（路客云那类：按晚日历、房型、OTA、前台），长租一套（寓小二那类：
+合同、月租、账单、租客）。此前两者在小程序里是混着的；本轮在**同一个小程序里分成两块**，
+将来要拆成两个小程序时不必返工。方案见 `CHANGEPLAN.md` §7；后端同步拆分见
+`ruyuancloud/CHANGEPLAN.md` §10。
+
+**收银台一分为二**
+- 新页 `pages/order/pay.vue`：**订房收银台**（入住人 → 占位 → 倒计时 → 支付 → 我的订单）。
+  民宿 / 酒店详情、我的订单「去支付」改跳这里。
+- `pages/pay/index.vue` 只剩**房租收银台**（按 `bill_id` 付账单 → 我的账单），路由不变，
+  我的账单 / 合同详情 / 到期推送里的链接照旧可用；默认仍是「扫码 / 支付链接」。
+  旧的订房链接（`?source=reservation…` / `?res_no=…`）进来会原样转到新页。
+- 两页互不 import。共用的只有支付网关那一层：`shared/composables/useCashier.ts`（发起支付、
+  二维码、轮询、微信被拒时改扫码）+ 组件 `RyCashier`（支付方式选择 + 二维码浮层）。
+  上面「占位被拒被当成微信支付暂不可用」的修复现在在 `pages/order/pay.vue` 里。
+- 原 `pages/pay/index.vue` 里未提交的改动（小程序内开放扫码支付、二维码长按识别与复制链接、
+  房租账单默认扫码）都保留：前两项进了 `RyCashier`（两个收银台都有），第三项留在房租收银台。
+
+**房源类型与接口按生意拆开**
+- `shared/types/stay.ts` + `shared/api/stay.api.ts`（`stayApi`）+ `shared/mock/stay.ts`：民宿、酒店。
+- `shared/types/estate.ts` + `shared/api/estate.api.ts`（`estateApi`）+ `shared/mock/estate.ts`：出租、出售。
+- `shared/types/listing.ts` 只留两边真正共用的：路由（`BizLine` / `listPath` / `detailPath`）、
+  地理与媒体片段、列表项与详情的公共底座、后端 `/api/browse/*` 的原始响应形状。
+  `shared/api/browse.shared.ts` 放公共映射工具（查询参数、配置词表、户型、相册）。
+- 删除 `shared/api/listing.api.ts`、`shared/mock/listings.ts`（内容原样搬到上面几个文件，
+  映射函数逐字未改）。`BIZ_LINES` 拆成 `STAY_LINES` / `ESTATE_LINES`。
+- 订房页面（`pages/minsu`、`pages/hotel`、`pages/order`）只 import `stay`；租房 / 买房页面
+  （`pages/rent`、`pages/sale`、`pages/pay`、我的账单 / 合同）只 import `estate`。已用 grep 核对
+  两边没有交叉引用。
+
+**首页分成两块**
+- 「订房」：住期栏（从页面顶部移进这一块 —— 住期只属于订房）、如元精选 / 如元酒店入口、
+  民宿精选、酒店推荐。
+- 「租房 · 买房」：如元公寓入口。跳转不带住期。
+- 页面本身（`pages/home/index.vue`）是两块生意的门面，是唯一同时认识两边的页面，但只取两边的
+  入口清单，房源数据只加载订房这一块。
+
+**后端随之变化、小程序无需改代码但会看到的**
+- 一栋楼可以同时出现在酒店列表和出租列表里：在路客云卖的房间走酒店，其余走出租。
+- 酒店详情页只列短租房型；出租列表不再出现已经在做短租的房间。
+
+**还混着的（留给以后）**
+- `paymentApi` 仍定义在 `shared/api/bill.api.ts` 里（支付网关接口放在了账单模块）；
+  `shared/types/booking.ts` 同时装着员工看订单的类型和客户订房的类型（都属订房这门生意，
+  但员工端与客户端混在一个文件）。
+- 「我的」页把订单、账单、合同放在同一个列表里；员工工作台两门生意的入口也在一起。
+- 旧的 mock 页面（`pages/room/*`、`pages/order/create.vue`）未动。
+
+### 验证情况
+
+- 第三轮：`vue-tsc` 检查范围扩大到全部 `shared/**`、`pages/**`、`uni_modules/ry-ui/**`：
+  本次新增 / 改动的文件无报错；仍有 9 处与本次无关的既有报错（上面列的 7 处，加
+  `pages/emp/lease/create.vue` 2 处）。**新收银台页、瘦身后的房租收银台、改版的首页都没有
+  在开发者工具 / 真机上跑过** —— 这三处是本版联调的重点，尤其两个收银台各自走一遍微信支付
+  和扫码支付。
+- 已做：`vue-tsc` 类型检查，改动的 `shared/` 与 4 个页面文件无报错（`RyCalendar.vue` 只改了模板里一个条件，未纳入检查）（全仓另有 7 处与本次无关的既有类型报错，未动：
+  `shared/api/{auth.api,client,expense.api,fieldRules,lease.api,property.api}.ts`、`shared/mock/db.ts`）。
+- **未做**：没有在微信开发者工具 / 真机上跑过这些页面；「路客云同步」卡片、占位被拒弹窗、返回后刷新
+  都需要联调时过一遍（需要后端配好路客云 token 且房间已映射）。
+
+---
+
 ## [2.10.1]（versionCode 286）— 待上线
 
 **主题：出售房源详情说人话。** 后台新增的「出售挂牌」按套录入 建面/户型/朝向/楼层/卖点，

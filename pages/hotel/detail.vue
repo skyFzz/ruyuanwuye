@@ -101,15 +101,16 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
-import { listingApi } from '@/shared/api/listing.api'
+import { onLoad, onShow } from '@dcloudio/uni-app'
+import { stayApi } from '@/shared/api/stay.api'
 import { bookingApi } from '@/shared/api/booking.api'
 import { miscApi } from '@/shared/api/customer.api'
 import { useLocation, type LatLng } from '@/shared/composables/useLocation'
 import { requireAuthed } from '@/shared/composables/useAuthGuard'
 import { formatMoney } from '@/shared/utils/format'
 import { ym } from '@/shared/utils/date'
-import type { HotelDetail, HotelRoomType, Media } from '@/shared/types/listing'
+import type { Media } from '@/shared/types/listing'
+import type { HotelDetail, HotelRoomType } from '@/shared/types/stay'
 import type { AvailabilityResp, Quote } from '@/shared/types/booking'
 
 const detail = ref<HotelDetail | null>(null)
@@ -157,11 +158,24 @@ onLoad(async (opts) => {
 	stayIn.value = opts?.check_in || ''
 	stayOut.value = opts?.check_out || ''
 	try {
-		detail.value = await listingApi.hotelDetail(id.value)
+		detail.value = await stayApi.hotelDetail(id.value)
 		resolveLocation()
 	} catch (e: any) {
 		uni.showToast({ title: e?.message || '加载失败', icon: 'none' })
 	}
+})
+
+// 从收银台返回时重拉所选房型的日历与报价（理由同民宿详情：余房数可能来自路客云，
+// 刚被订走的晚要立刻显示出来）。首次进入没有选中房型，跳过。
+let shownOnce = false
+onShow(() => {
+	if (!shownOnce) {
+		shownOnce = true
+		return
+	}
+	if (!picked.value) return
+	loadAv()
+	refreshQuote()
 })
 
 async function pick(rt: HotelRoomType) {
@@ -274,7 +288,7 @@ async function book() {
 		`nights=${quote.value.nights}`,
 		`amount=${quote.value.total}`,
 	].join('&')
-	uni.navigateTo({ url: `/pages/pay/index?source=reservation&${q}` })
+	uni.navigateTo({ url: `/pages/order/pay?${q}` })
 }
 </script>
 

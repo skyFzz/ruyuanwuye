@@ -163,7 +163,7 @@ function book() {
 		`nights=${price.value.nights}`,
 		`amount=${price.value.total}`,
 	].join('&')
-	uni.navigateTo({ url: `/pages/pay/index?source=reservation&${q}` })
+	uni.navigateTo({ url: `/pages/order/pay?${q}` })
 }
 
 function addToMerge() {

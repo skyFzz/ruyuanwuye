@@ -19,6 +19,20 @@
 					<view v-if="d.signatory" class="cd__kv"><text class="cd__k">经办人</text><text class="cd__v">{{ d.signatory }}</text></view>
 				</RyCard>
 
+				<!-- 已解约（违约/提前退租）：租客必须看得到「住到哪天解约的、为什么」。租期一栏仍是
+					 签约租期（合同文本按它渲染），实际住到哪天在这里。只有本系统办过的解约才有数据。 -->
+				<block v-if="d.termination">
+					<RySectionTitle title="解约信息" />
+					<RyCard>
+						<view class="cd__kv"><text class="cd__k">实际退租</text><text class="cd__v">{{ d.termination.terminated_on }}（含当日）</text></view>
+						<view class="cd__kv"><text class="cd__k">解约性质</text><text class="cd__v">{{ d.termination.kind_label || d.termination.kind }}</text></view>
+						<view v-if="d.termination.penalty_amount" class="cd__kv"><text class="cd__k">违约金</text><text class="cd__v">¥{{ money(d.termination.penalty_amount) }}</text></view>
+						<view class="cd__kv"><text class="cd__k">说明</text><text class="cd__v">{{ d.termination.reason }}</text></view>
+						<view class="cd__kv"><text class="cd__k">办理时间</text><text class="cd__v">{{ d.termination.terminated_at }}</text></view>
+					</RyCard>
+					<text class="cd__bill-note">* 退租日之后的期次已标记「已终止」，无需支付；押金与违约金的结算请与经办人确认。</text>
+				</block>
+
 				<!-- 完整合同原件（网页版：全部条款 + 交割清单 + 印章/双方签名）——待签约与已签合同随时可查 -->
 				<view v-if="canViewOriginal" class="cd__full" hover-class="cd__full--hover" @tap="openFullContract">
 					<view class="cd__full-l">
@@ -164,6 +178,7 @@ const BILL_STATUS_LABEL: Record<BillStatus, string> = {
 	due: '待付',
 	paid: '已付',
 	waived: '已免',
+	cancelled: '已终止', // 合同解约后，退租日之后才开始的期次（不再需要支付）
 }
 const billStatusLabel = (s: BillStatus) => BILL_STATUS_LABEL[s] ?? s
 function billSub(b: BillRow) {

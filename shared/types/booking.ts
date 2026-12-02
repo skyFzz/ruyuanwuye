@@ -40,6 +40,52 @@ export interface ReservationDetail extends ReservationRow {
 	invoice_party: string
 	invoice_amount: number | null
 	note: string
+	// 该订单在上游 PMS（路客云）的同步状态。仅员工详情下发；房间未映射到路客云时没有。
+	pms?: PmsSync
+}
+
+// ── 路客云（PMS）订单同步（后端 pms_.order_sync，ruyuancloud internal/pms）──
+// 已确认的小程序订单由后端后台任务推给路客云，取消时在路客云撤单。小程序只读状态，
+// 外加「重试」这一个人工出口。
+export type PmsSyncState =
+	| 'pending' // 待同步（排队 / 被拒后退避重试中）
+	| 'pushing' // 正在推送
+	| 'synced' // 路客云已建单
+	| 'unknown' // 结果不明：路客云可能已建单，须人工核对，**不可盲目重试**
+	| 'failed' // 路客云多次拒绝，已停止自动重试
+	| 'cancel_pending' // 预订已取消，待在路客云撤单
+	| 'cancelled' // 已撤单 / 无需同步
+	| 'cancel_failed' // 撤单多次失败
+
+export interface PmsSync {
+	state: PmsSyncState
+	pms_order_id?: string // 路客云订单号（已建单后才有）
+	last_error?: string
+	attempts: number
+	updated_at?: string
+}
+
+export const PMS_SYNC_LABEL: Record<PmsSyncState, string> = {
+	pending: '待同步',
+	pushing: '同步中',
+	synced: '已同步',
+	unknown: '待人工核对',
+	failed: '同步失败',
+	cancel_pending: '待撤单',
+	cancelled: '已撤单',
+	cancel_failed: '撤单失败',
+}
+
+// 需要人处理的三个状态（详情页露出「重试」）。
+export function pmsSyncNeedsHuman(s?: PmsSyncState): boolean {
+	return s === 'unknown' || s === 'failed' || s === 'cancel_failed'
+}
+
+export function pmsSyncType(s: PmsSyncState): 'primary' | 'success' | 'warning' | 'danger' | 'default' {
+	if (s === 'synced') return 'success'
+	if (pmsSyncNeedsHuman(s)) return 'danger'
+	if (s === 'cancelled') return 'default'
+	return 'warning'
 }
 
 // ── 入住人（实名登记，后端 v1.71 book_.reservation_occupant）──
@@ -151,6 +197,8 @@ export const UNAVAIL_LABEL: Record<string, string> = {
 	archived: '不可订',
 	closed: '不可订',
 	unpriced: '无报价',
+	// 该房源的房态/价格来自路客云（PMS），此刻联系不上它 —— 不是「已订」，稍后可能就能订。
+	pms_unavailable: '暂不可订',
 }
 export function unavailLabel(reason?: string): string {
 	return (reason && UNAVAIL_LABEL[reason]) || '已订'

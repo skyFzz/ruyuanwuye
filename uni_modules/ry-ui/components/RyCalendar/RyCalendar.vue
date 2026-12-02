@@ -28,8 +28,10 @@
 			>
 				<text class="ry-cal__day">{{ dayNum(d.date) }}</text>
 				<text v-if="!d.booked && !isPast(d.date)" class="ry-cal__price">¥{{ d.price }}</text>
-				<!-- 不可订的**原因**（已订/维修中/未上架/无报价），不是一律「已订」 -->
-				<text v-else-if="d.booked" class="ry-cal__sold">{{ unavailLabel(d.reason) }}</text>
+				<!-- 不可订的**原因**（已订/维修中/未上架/无报价），不是一律「已订」。
+					 过去的日子不标原因：路客云（PMS）不卖过去的晚，映射房间本月已过的每一格都会
+					 带着 closed 下发，整排「不可订」只是噪音 —— 过去的格子本来就置灰、点不了。 -->
+				<text v-else-if="d.booked && !isPast(d.date)" class="ry-cal__sold">{{ unavailLabel(d.reason) }}</text>
 				<!-- 酒店房型日历：紧张时露出余房数（余房充足就不打扰） -->
 				<text v-if="scarce(d)" class="ry-cal__left">余{{ d.free }}</text>
 				<text v-if="tagOf(d.date)" class="ry-cal__tag">{{ tagOf(d.date) }}</text>

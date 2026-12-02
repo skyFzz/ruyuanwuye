@@ -14,7 +14,9 @@ export type LeaseStatus =
 	| 'declined'
 	| 'expired'
 export type BillKind = 'deposit' | 'rent'
-export type BillStatus = 'scheduled' | 'due' | 'paid' | 'waived'
+// 'cancelled'(已终止) = 合同解约/违约后，退租日之后才开始的未收期次被终止（ruyuancloud 0090）。
+// 与 'waived'(减免) 分开：减免是我们免掉本该收的钱，终止是那段租期根本没发生。
+export type BillStatus = 'scheduled' | 'due' | 'paid' | 'waived' | 'cancelled'
 
 // 已实名客户（GET /api/lease-tenants?q=）——只返回完成实名认证、可作租客的客户。
 export interface TenantMatch {
@@ -172,6 +174,22 @@ export interface LeaseDetail {
 	utilities?: { item: string; location: string; pay_mode: string; base_reading: number; note: string }[]
 	// pending_sign 合同：bills 为「预览」分期（后端按同一算法预算，签约后才落库）。
 	bills: BillRow[]
+	// 解约记录：仅当本系统办过解约(违约/提前退租)时下发；旧库导入的「已解约」合同为 null，
+	// 只有状态没有事实，所以界面不要替它编造退租日。合同的「租期」始终是签约租期，不被改写。
+	termination?: Termination | null
+}
+
+
+// 解约/违约 记录（GET /api/leases/{id}.termination，ruyuancloud 0090）。
+export interface Termination {
+	terminated_on: string // 实际退租日（含当日）
+	vacant_from: string // = terminated_on + 1 天，房源可再出租之日
+	terminated_at: string // 办理时间
+	kind: 'tenant_breach' | 'landlord_breach' | 'mutual' | 'other'
+	kind_label: string // 乙方违约（租客）/ 甲方违约（我方）/ 协商解除 / 其他
+	reason: string
+	penalty_amount: number // 违约金，仅记录（不生成账单、不入账）
+	operator: string // 经办人姓名
 }
 
 export const LEASE_STATUS_LABEL: Record<LeaseStatus, string> = {
@@ -208,6 +226,7 @@ export const BILL_STATUS_LABEL: Record<BillStatus, string> = {
 	due: '已到期',
 	paid: '已付',
 	waived: '已免',
+	cancelled: '已终止',
 }
 
 // 付款方式选项（押X付Y）。value=-1 表示「自定押金」：金额手动输入、不按月数派生。

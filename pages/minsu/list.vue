@@ -45,9 +45,10 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { listingApi } from '@/shared/api/listing.api'
+import { stayApi } from '@/shared/api/stay.api'
 import { daysBetween } from '@/shared/utils/date'
-import { detailPath, type MinsuListItem } from '@/shared/types/listing'
+import { detailPath } from '@/shared/types/listing'
+import type { MinsuListItem } from '@/shared/types/stay'
 
 const items = ref<MinsuListItem[]>([])
 const loading = ref(false)
@@ -60,7 +61,7 @@ async function load() {
 	loading.value = true
 	try {
 		// 住期只在完整时才传：只有一端的话后端 filterFrom 解析不到区间，等于没筛。
-		items.value = await listingApi.minsuList({
+		items.value = await stayApi.minsuList({
 			keyword: kw.value,
 			...(nights.value > 0 ? { check_in: checkIn.value, check_out: checkOut.value } : {}),
 		})

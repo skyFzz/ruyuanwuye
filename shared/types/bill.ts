@@ -30,7 +30,7 @@ export interface MyLeaseBill {
 	period: string
 	due_date: string
 	amount: number
-	status: 'scheduled' | 'due' | 'paid' | 'waived'
+	status: 'scheduled' | 'due' | 'paid' | 'waived' | 'cancelled' // cancelled=合同解约后被终止的期次
 	overdue: boolean // 未缴且已过应付日
 	paid_at: string
 }

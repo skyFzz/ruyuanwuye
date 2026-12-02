@@ -40,9 +40,10 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { listingApi } from '@/shared/api/listing.api'
+import { stayApi } from '@/shared/api/stay.api'
 import { daysBetween } from '@/shared/utils/date'
-import { detailPath, type HotelListItem } from '@/shared/types/listing'
+import { detailPath } from '@/shared/types/listing'
+import type { HotelListItem } from '@/shared/types/stay'
 
 const items = ref<HotelListItem[]>([])
 const loading = ref(false)
@@ -54,7 +55,7 @@ const nights = computed(() => (checkIn.value && checkOut.value ? daysBetween(che
 async function load() {
 	loading.value = true
 	try {
-		items.value = await listingApi.hotelList({
+		items.value = await stayApi.hotelList({
 			keyword: kw.value,
 			...(nights.value > 0 ? { check_in: checkIn.value, check_out: checkOut.value } : {}),
 		})

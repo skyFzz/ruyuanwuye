@@ -20,6 +20,7 @@ import type {
 	Occupant,
 	AddOccupantReq,
 	VerifyOccupantReq,
+	PmsSyncState,
 } from '../types/booking'
 
 // 客户自助预订域（book_）：两步 hold → 支付（渠道回调自动 held→confirmed）。
@@ -152,6 +153,10 @@ export const reservationApi = {
 		http.post<Reservation>(EP.bookCheckIn, { reservation_no: reservationNo }),
 	checkOut: (reservationNo: string) =>
 		http.post<Reservation>(EP.bookCheckOut, { reservation_no: reservationNo }),
+	// 路客云同步重试（需 booking.manage）：failed/unknown → 重新推单，cancel_failed → 重新撤单。
+	// 返回重试后的状态（pending / cancel_pending），后台任务下一轮（≈15 秒内）执行。
+	pmsRetry: (reservationNo: string) =>
+		http.post<{ state: PmsSyncState }>(EP.pmsOrderRetry(reservationNo)),
 }
 
 // 客户本人预订（GET /api/my/reservations[/{no}]，按会话客户身份鉴权，v1.70）。

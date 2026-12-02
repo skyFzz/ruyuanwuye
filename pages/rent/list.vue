@@ -30,8 +30,9 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { listingApi } from '@/shared/api/listing.api'
-import { detailPath, type RentListItem } from '@/shared/types/listing'
+import { estateApi } from '@/shared/api/estate.api'
+import { detailPath } from '@/shared/types/listing'
+import type { RentListItem } from '@/shared/types/estate'
 import { formatMoney } from '@/shared/utils/format'
 
 const items = ref<RentListItem[]>([])
@@ -52,7 +53,7 @@ function locLine(it: RentListItem): string {
 async function load() {
 	loading.value = true
 	try {
-		items.value = await listingApi.rentList({ keyword: kw.value })
+		items.value = await estateApi.rentList({ keyword: kw.value })
 	} catch (e: any) {
 		uni.showToast({ title: e?.message || '加载失败', icon: 'none' })
 	} finally {

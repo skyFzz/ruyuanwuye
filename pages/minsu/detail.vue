@@ -87,8 +87,8 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
-import { listingApi } from '@/shared/api/listing.api'
+import { onLoad, onShow } from '@dcloudio/uni-app'
+import { stayApi } from '@/shared/api/stay.api'
 import { bookingApi } from '@/shared/api/booking.api'
 import { miscApi } from '@/shared/api/customer.api'
 import { useFavorite } from '@/shared/composables/useFavorite'
@@ -96,7 +96,8 @@ import { useLocation, type LatLng } from '@/shared/composables/useLocation'
 import { requireAuthed } from '@/shared/composables/useAuthGuard'
 import { formatMoney } from '@/shared/utils/format'
 import { ym } from '@/shared/utils/date'
-import type { MinsuDetail, Media } from '@/shared/types/listing'
+import type { Media } from '@/shared/types/listing'
+import type { MinsuDetail } from '@/shared/types/stay'
 import type { AvailabilityResp, Quote } from '@/shared/types/booking'
 
 const detail = ref<MinsuDetail | null>(null)
@@ -139,7 +140,7 @@ onLoad(async (opts) => {
 		checkOut.value = String(opts.check_out)
 	}
 	try {
-		detail.value = await listingApi.minsuDetail(id.value)
+		detail.value = await stayApi.minsuDetail(id.value)
 		resolveLocation()
 		loadAv()
 	} catch (e: any) {
@@ -171,19 +172,38 @@ function onTooShort(minStay: number) {
 }
 
 // 选满区间就立刻向后端要报价；改动任一端先清掉旧报价，避免底栏挂着上一次的总价。
-watch([checkIn, checkOut], async ([ci, co]) => {
+async function refreshQuote() {
+	const ci = checkIn.value
+	const co = checkOut.value
 	quote.value = null
 	quoteErr.value = ''
 	if (!ci || !co || !id.value) return
 	quoting.value = true
 	try {
-		quote.value = await bookingApi.quote({ room: id.value, checkIn: ci, checkOut: co })
+		const q = await bookingApi.quote({ room: id.value, checkIn: ci, checkOut: co })
+		// 迟到的报价不许覆盖已改过的住期。
+		if (checkIn.value === ci && checkOut.value === co) quote.value = q
 	} catch (e: any) {
 		// 后端拒单原因本就是中文（已被预订 / 未定价 / 最少连住 N 晚），直接照搬给客人。
-		quoteErr.value = e?.message || '该住期暂不可订'
+		if (checkIn.value === ci && checkOut.value === co) quoteErr.value = e?.message || '该住期暂不可订'
 	} finally {
 		quoting.value = false
 	}
+}
+watch([checkIn, checkOut], refreshQuote)
+
+// 从收银台返回（典型：占位被拒「该住期已不可订 → 重新选择」）时重拉日历与报价。
+// 这间房的房态可能来自路客云，几分钟前还可订的晚此刻也许已在别的渠道卖掉 —— 不刷新的话
+// 客人回来看到的还是那格「可订」，再点一次还是被拒。首次进入由 onLoad 负责，这里跳过。
+let shownOnce = false
+onShow(() => {
+	if (!shownOnce) {
+		shownOnce = true
+		return
+	}
+	if (!detail.value) return
+	loadAv()
+	refreshQuote()
 })
 
 async function resolveLocation() {
@@ -233,7 +253,7 @@ async function book() {
 		`nights=${quote.value.nights}`,
 		`amount=${quote.value.total}`,
 	].join('&')
-	uni.navigateTo({ url: `/pages/pay/index?source=reservation&${q}` })
+	uni.navigateTo({ url: `/pages/order/pay?${q}` })
 }
 </script>
 

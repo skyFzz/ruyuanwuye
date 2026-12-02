@@ -37,6 +37,20 @@
 					</RyCard>
 				</template>
 
+				<!-- 解约信息（违约/提前退租）。只在本系统办过解约时下发，旧库导入的「已解约」合同
+					 没有这些事实，就什么都不显示。办理入口在后台（财务/总经理权限）。 -->
+				<template v-if="d.termination">
+					<view class="ld__sec-title">解约信息（违约/提前退租）</view>
+					<RyCard>
+						<view class="ld__kv"><text class="ld__k">实际退租</text><text class="ld__v">{{ d.termination.terminated_on }}（含当日）</text></view>
+						<view class="ld__kv"><text class="ld__k">可再出租</text><text class="ld__v">{{ d.termination.vacant_from }} 起</text></view>
+						<view class="ld__kv"><text class="ld__k">性质</text><text class="ld__v">{{ d.termination.kind_label || d.termination.kind }}</text></view>
+						<view class="ld__kv"><text class="ld__k">违约金</text><text class="ld__v">¥{{ money(d.termination.penalty_amount) }}（仅记录，实收实退走财务）</text></view>
+						<view class="ld__kv"><text class="ld__k">原因</text><text class="ld__v">{{ d.termination.reason }}</text></view>
+						<view class="ld__kv"><text class="ld__k">经办</text><text class="ld__v">{{ d.termination.operator || '—' }} · {{ d.termination.terminated_at }}</text></view>
+					</RyCard>
+				</template>
+
 				<!-- 续签：任意状态可发起（预填房源/租客/费率，新租期由员工设定，创建新合同）。 -->
 				<template v-if="d">
 					<button class="ld__renew" @tap="onRenew">↻ 续签（基于此合同新建）</button>
@@ -92,7 +106,7 @@ const billLabel = (s: any) => BILL_STATUS_LABEL[s] ?? s
 function billType(s: BillStatus): 'success' | 'warning' | 'danger' | 'default' {
 	if (s === 'paid') return 'success'
 	if (s === 'due') return 'danger'
-	if (s === 'waived') return 'default'
+	if (s === 'waived' || s === 'cancelled') return 'default'
 	return 'warning'
 }
 

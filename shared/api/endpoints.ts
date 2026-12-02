@@ -115,6 +115,8 @@ export const EP = {
 	// 入住人实名登记（v1.71）：客户预登记 / 前台核验
 	myOccupants: (no: string) => `/api/my/reservations/${no}/occupants`,
 	staffOccupants: (no: string) => `/api/reservations/${no}/occupants`,
+	// 路客云（PMS）订单同步：员工对「同步失败 / 待人工核对 / 撤单失败」的订单发起重试
+	pmsOrderRetry: (no: string) => `/api/pms/orders/${no}/retry`,
 	// 客户订单（mock 专用；真实后端无 /api/bookings|merge|agency）
 	bookings: '/api/bookings',
 	bookingsMerge: '/api/bookings/merge',
