@@ -11,7 +11,13 @@
 		<view v-show="step === 0">
 			<text class="lc__h">选择房源</text>
 			<text class="lc__sub">按 项目 → 楼栋 → 房间 逐级选择</text>
-			<RyRoomPicker v-model="picked" usage="lease" />
+			<RyRoomPicker v-if="mode !== 'amend'" v-model="picked" usage="lease" />
+			<view v-else-if="picked" class="lc__tenant">
+				<view class="lc__tenant-main">
+					<text class="lc__tenant-name">{{ picked.property }}{{ picked.room.room_no ? ' · ' + picked.room.room_no : '' }}</text>
+					<text class="lc__tenant-meta">重签不能更换房源；换房请解约后重新签约</text>
+				</view>
+			</view>
 		</view>
 
 		<!-- ② 租客：只能选「已实名认证」的注册客户（签约身份校验 + 仅本人可签）-->
@@ -25,7 +31,7 @@
 					<text class="lc__tenant-name">{{ tenant.name }}</text>
 					<text class="lc__tenant-meta">{{ tenant.phone }} · {{ maskId(tenant.id_no) }}</text>
 				</view>
-				<text class="lc__tenant-change" @tap="clearTenant">重选</text>
+				<text v-if="mode !== 'amend'" class="lc__tenant-change" @tap="clearTenant">重选</text>
 			</view>
 
 			<block v-else>
@@ -181,6 +187,13 @@
 				<view v-if="form.supplement" class="lc__rrow"><text class="lc__rk">补充条款</text><text class="lc__rv">{{ form.supplement }}</text></view>
 			</view>
 
+			<!-- 重签：原合同已收的期次在客户签署后转入新合同，不重复收取 -->
+			<view v-if="mode === 'amend'" class="lc__review">
+				<view class="lc__rrow"><text class="lc__rk">重签原合同</text><text class="lc__rv">{{ amendOrigNo }}</text></view>
+				<view class="lc__rrow"><text class="lc__rk">已收款项</text><text class="lc__rv">{{ amendSettledText || '无' }}</text></view>
+				<text class="lc__sub">客户签署前原合同照常有效；签署后原合同变为「已重签替代」，已收期次转入新合同，新合同只生成尚未覆盖的期次。下方预览按新条款完整计算。</text>
+			</view>
+
 			<view v-if="bills.length" class="lc__review lc__review--bills">
 				<view class="lc__title-row">
 					<text class="lc__rk">账单预览</text>
@@ -286,9 +299,13 @@ const utilSummary = computed(() => {
 
 const picked = ref<PickedRoom | null>(null)
 
-// mode: 'create' | 'edit'(改待签约,PUT) | 'renew'(续签,预填后 POST 新合同)。
-const mode = ref<'create' | 'edit' | 'renew'>('create')
+// mode: 'create' | 'edit'(改待签约,PUT) | 'renew'(续签,预填后 POST 新合同) | 'amend'(重签已签约合同)。
+const mode = ref<'create' | 'edit' | 'renew' | 'amend'>('create')
 const editId = ref(0)
+// 重签（0097）：原合同 id/号 + 已收期次（客户签署后转入新合同）。
+const amendId = ref(0)
+const amendOrigNo = ref('')
+const amendSettledText = ref('')
 const submitting = ref(false)
 
 // 租客：只能选已实名客户（v1.66）。搜索 + 选择，绑定 tenant_customer_id。
@@ -392,6 +409,32 @@ onLoad(async (q: any) => {
 			})
 		} catch (e: any) {
 			uni.showModal({ title: '加载失败', content: e?.message || '无法加载合同', showCancel: false })
+		}
+		return
+	}
+	// 重签：?amend=<id> → 拉重签模板预填（含原租期），房源/租客锁定，提交走 POST …/amend。
+	if (q && q.amend) {
+		mode.value = 'amend'
+		amendId.value = Number(q.amend)
+		uni.setNavigationBarTitle({ title: '重签合同' })
+		try {
+			const t = await leaseApi.amendTemplate(amendId.value)
+			amendOrigNo.value = t.contract_no
+			amendSettledText.value = (t.settled_bills || [])
+				.map((b) => `${b.kind === 'deposit' ? '押金' : '第' + b.period_no + '期'} ¥${money(b.amount)}`)
+				.join('、')
+			applyPrefill({
+				room_id: t.room_id, project_id: t.project_id, room_label: t.room_label,
+				tenant_customer_id: t.tenant_customer_id, tenant_name: t.tenant_name, tenant_phone: t.tenant_phone,
+				start: t.start, end: t.end,
+				monthly_rent: t.monthly_rent, deposit_num: t.deposit_num, rent_num: t.rent_num,
+				water_rate: t.water_rate ?? undefined, electric_rate: t.electric_rate ?? undefined, gas_rate: t.gas_rate ?? undefined,
+				supplement: t.supplement,
+				items: t.items || [], utilities: t.utilities || [],
+			})
+			if (t.deposit_num === -1) form.deposit = t.deposit
+		} catch (e: any) {
+			uni.showModal({ title: '加载失败', content: e?.message || '无法加载重签模板', showCancel: false })
 		}
 		return
 	}
@@ -579,7 +622,23 @@ async function onSubmit() {
 
 	submitting.value = true
 	try {
-		// 编辑待签约 → PUT 就地改（保持同一合同号）；创建/续签 → POST 新合同。
+		// 编辑待签约 → PUT 就地改（保持同一合同号）；重签 → POST …/amend；创建/续签 → POST 新合同。
+		if (mode.value === 'amend') {
+			const r = await leaseApi.amend(amendId.value, body)
+			const go = () => uni.redirectTo({ url: `/pages/emp/lease/list?contract_no=${r.contract_no}` })
+			if (r.warnings && r.warnings.length) {
+				uni.showModal({
+					title: '已发起重签，待客户签署',
+					content: '以下已收款项与新条款不一致，客户签署后需财务另行处理：\n' + r.warnings.join('\n'),
+					showCancel: false,
+					success: go,
+				})
+			} else {
+				uni.showToast({ title: '已发起重签，待客户签署', icon: 'success' })
+				setTimeout(go, 700)
+			}
+			return
+		}
 		const resp = mode.value === 'edit'
 			? await leaseApi.editDraft(editId.value, body)
 			: await leaseApi.draft(body)

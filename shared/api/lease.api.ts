@@ -9,6 +9,10 @@ import type {
 	SignStatusResp,
 	TenantMatch,
 	EntityPreview,
+	AmendResp,
+	LeaseStatus,
+	BillKind,
+	BillStatus,
 } from '../types/lease'
 
 // 客户本人签约确认返回：合同状态 + 生成的账单数
@@ -41,6 +45,17 @@ export interface RenewTemplate {
 	utilities: { item: string; location: string; pay_mode: string; base_reading: number; note: string }[]
 }
 
+// 重签模板（GET /api/leases/{id}/amend-template，lease.amend）：续签模板 + 原租期 + 已收款期次。
+export interface AmendTemplate extends RenewTemplate {
+	contract_no: string
+	status: LeaseStatus
+	start: string
+	end: string // 含当天
+	deposit: number
+	note: string
+	settled_bills: { period_no: number; kind: BillKind; period_start?: string; period_end?: string; amount: number; status: BillStatus }[]
+}
+
 export const leaseApi = {
 	// 已实名客户搜索（选租客）——只返回完成实名认证者。空 q 返回前 20 条。
 	searchTenants: async (q = '') =>
@@ -62,6 +77,9 @@ export const leaseApi = {
 	editDraft: (id: number, body: SignLeaseReq) => http.put<SignLeaseResp>(EP.leaseEdit(id), body as unknown as Record<string, unknown>),
 	// 续签模板：取源合同的房源/租客/费率/清单（新租期从空开始，员工可改），供创建页预填。
 	renewTemplate: (id: number) => http.get<RenewTemplate>(EP.leaseRenewTemplate(id)),
+	// 重签：模板（含原租期 + 已收期次）→ 提交同 draft 载荷；房源/租客不可改（后端强制）。
+	amendTemplate: (id: number) => http.get<AmendTemplate>(EP.leaseAmendTemplate(id)),
+	amend: (id: number, body: SignLeaseReq) => http.post<AmendResp>(EP.leaseAmend(id), body as unknown as Record<string, unknown>),
 	list: async (status?: string) =>
 		(await http.get<ContractRow[]>(EP.leases, status ? { status } : undefined)) ?? [],
 	detail: (id: number) => http.get<LeaseDetail>(EP.lease(id)),
@@ -82,7 +100,7 @@ export const myLeaseApi = {
 	// 翻 signed + 生成账单）。signature_media_id 一并提交，后端补齐存储/嵌入后即生效。
 	sign: (id: number, signatureMediaId: number) =>
 		http.post<CustomerSignResp>(EP.leaseSignById(id), { signature_media_id: signatureMediaId }),
-	// 本人拒签（带原因）——走 /api/leases/{id}/decline（RequireAuth）。
+	// 拒签/撤销——走 /api/leases/{id}/decline，后端仅限员工（lease.manage，2026-12-02 起）；客户端已不再调用。
 	decline: (id: number, reason = '') =>
 		http.post<{ message: string }>(EP.leaseDeclineById(id), { reason }),
 	// 合同要点 HTML（rich-text 摘要，签约前后都可看；后端按 tenant_customer_id 校验归属）。

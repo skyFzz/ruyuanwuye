@@ -16,6 +16,10 @@
 					<view class="ld__kv"><text class="ld__k">公司</text><text class="ld__v">{{ d.entity }}</text></view>
 					<view class="ld__kv"><text class="ld__k">项目</text><text class="ld__v">{{ d.project }}</text></view>
 					<view class="ld__kv"><text class="ld__k">签约人</text><text class="ld__v">{{ d.signatory }}</text></view>
+					<!-- 重签链（0097） -->
+					<view v-if="d.contract.amends_contract_no" class="ld__kv" @tap="goLease(d.amendment?.amends_contract_id)"><text class="ld__k">重签自</text><text class="ld__v ld__link">{{ d.contract.amends_contract_no }} ›</text></view>
+					<view v-if="d.contract.superseded_by_contract_no" class="ld__kv" @tap="goLease(d.amendment?.superseded_by_contract_id)"><text class="ld__k">已被替代</text><text class="ld__v ld__link">{{ d.contract.superseded_by_contract_no }} ›</text></view>
+					<view v-if="d.contract.open_amendment_no" class="ld__kv" @tap="goLease(d.amendment?.open_amendment_id)"><text class="ld__k">重签中</text><text class="ld__v ld__link">{{ d.contract.open_amendment_no }}（待客户签署）›</text></view>
 				</RyCard>
 
 				<!-- 签约进度（待签约 / 已拒签 / 已过期） -->
@@ -54,6 +58,8 @@
 				<!-- 续签：任意状态可发起（预填房源/租客/费率，新租期由员工设定，创建新合同）。 -->
 				<template v-if="d">
 					<button class="ld__renew" @tap="onRenew">↻ 续签（基于此合同新建）</button>
+					<!-- 重签：已签约/履约中的合同改内容（同房源、同租客、日期可不变）。客户签署新版本前原合同照常有效。 -->
+					<button v-if="canAmend" class="ld__renew" @tap="onAmend">✍ 重签（修改合同内容，客户重新签署）</button>
 				</template>
 
 				<!-- 账单计划（签约后生成） -->
@@ -94,6 +100,8 @@ import {
 	type BillStatus,
 } from '@/shared/types/lease'
 import { formatMoney } from '@/shared/utils/format'
+import { useAuthStore } from '@/shared/stores/auth'
+import { PERM } from '@/shared/types/auth'
 
 const d = ref<LeaseDetail | null>(null)
 const ss = ref<SignStatusResp | null>(null)
@@ -109,6 +117,12 @@ function billType(s: BillStatus): 'success' | 'warning' | 'danger' | 'default' {
 	if (s === 'waived' || s === 'cancelled') return 'default'
 	return 'warning'
 }
+
+const auth = useAuthStore()
+const canAmend = computed(() => {
+	const c = d.value?.contract
+	return !!c && auth.has(PERM.leaseAmend) && (c.status === 'signed' || c.status === 'active') && !c.open_amendment_no
+})
 
 const showTracker = computed(() =>
 	ss.value ? ['pending_sign', 'declined', 'expired'].includes(ss.value.status) : false
@@ -169,6 +183,13 @@ function onEdit() {
 function onRenew() {
 	uni.navigateTo({ url: `/pages/emp/lease/create?renew=${leaseId.value}` })
 }
+// 重签：跳创建页 amend 模式（预填全部内容含原租期，房源/租客锁定）。
+function onAmend() {
+	uni.navigateTo({ url: `/pages/emp/lease/create?amend=${leaseId.value}` })
+}
+function goLease(id?: number) {
+	if (id) uni.navigateTo({ url: `/pages/emp/lease/detail?id=${id}` })
+}
 </script>
 
 <style lang="scss" scoped>
@@ -195,6 +216,7 @@ function onRenew() {
 .ld__notice { display: block; margin-top: $ry-space-sm; color: $ry-text-secondary; font-size: $ry-font-sm; line-height: 1.6; }
 .ld__void { margin-top: $ry-space-md; background: $ry-bg-hover; color: $ry-color-error; font-size: $ry-font-base; &::after { border: none; } }
 .ld__edit { margin-top: $ry-space-md; background: $ry-color-primary; color: #fff; font-size: $ry-font-base; &::after { border: none; } }
+.ld__link { color: $ry-color-primary; }
 .ld__renew { margin-top: $ry-space-md; background: $ry-bg-hover; color: $ry-color-primary; font-size: $ry-font-base; &::after { border: none; } }
 .ld__hint { color: $ry-text-secondary; font-size: $ry-font-sm; text-align: center; padding: $ry-space-md; }
 .ld__bill { display: flex; justify-content: space-between; align-items: center; padding: $ry-space-sm 0; border-top: 2rpx solid $ry-border-color; }

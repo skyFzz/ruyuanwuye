@@ -30,7 +30,8 @@
 					<text class="ct__period">{{ c.term }}</text>
 					<text class="ct__rent">¥{{ money(c.monthly_rent) }}/月</text>
 				</view>
-				<view v-if="c.status === 'pending_sign'" class="ct__cta">待您签约 ›</view>
+				<view v-if="c.status === 'pending_sign' && c.amends_contract_no" class="ct__cta">合同内容变更，待您重新签署 ›</view>
+				<view v-else-if="c.status === 'pending_sign'" class="ct__cta">待您签约 ›</view>
 			</RyCard>
 		</scroll-view>
 	</view>
@@ -65,7 +66,7 @@ const TABS: { key: TabKey; label: string }[] = [
 const TAB_STATUS: Record<Exclude<TabKey, 'all'>, LeaseStatus[]> = {
 	pending: ['pending_sign'],
 	live: ['signed', 'active'],
-	past: ['completed', 'terminated', 'closed', 'declined', 'expired'],
+	past: ['completed', 'terminated', 'closed', 'declined', 'expired', 'superseded'],
 }
 const tab = ref<TabKey>('all')
 

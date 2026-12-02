@@ -22,6 +22,13 @@ export interface ListAllFilter {
 	applicant?: string
 }
 
+export interface SaveDraftResp {
+	id: number
+	expense_no: string
+	status: 'draft'
+	message: string
+}
+
 // 审批决策返回：status=本单最终状态（in_review 表示还有下一节点），message=后端文案。
 export interface DecideResp {
 	status: string
@@ -35,8 +42,17 @@ export const expenseApi = {
 	// 403=非本人 / 409=当前不可修改 / 400=补全项或业务线 —— 由 client 透传后端 message。
 	editResubmit: (id: number, body: SubmitExpenseReq) =>
 		http.put<SubmitExpenseResp>(EP.expense(id), body as any),
-	// 后端空列表返回 data:null，统一 coerce 为 []
-	listMine: async () => (await http.get<ExpenseListItem[]>(EP.expensesMine)) ?? [],
+	// 后端空列表返回 data:null，统一 coerce 为 []。status 不传 = 除草稿外的全部；'draft' = 草稿箱。
+	listMine: async (status?: string) =>
+		(await http.get<ExpenseListItem[]>(EP.expensesMine, status ? { status } : undefined)) ?? [],
+	// 草稿箱：只需类目+业务线即可保存（金额/明细/附件都可以先空着），不进审批、仅本人可见。
+	// id 省略 = 新建草稿。提交草稿用 editResubmit（后端校验通过后分配 BX 单号并开始审批）。
+	saveDraft: (body: SubmitExpenseReq, id?: number) =>
+		id
+			? http.put<SaveDraftResp>(EP.expenseDraft(id), body as any)
+			: http.post<SaveDraftResp>(EP.expenseDrafts, body as any),
+	deleteDraft: (id: number) => http.del<{ message: string }>(EP.expenseDraft(id)),
+	draftCount: async () => (await http.get<{ count: number }>(EP.expenseDraftCount))?.count ?? 0,
 	listAll: async (f?: ListAllFilter) =>
 		(await http.get<ExpenseListItem[]>(EP.expensesAll, f as any)) ?? [],
 	detail: (id: number) => http.get<ExpenseDetail>(EP.expense(id)),

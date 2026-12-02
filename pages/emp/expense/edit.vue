@@ -2,7 +2,8 @@
 	<view class="ry-page edit">
 		<scroll-view scroll-y class="edit__scroll">
 			<template v-if="loaded">
-				<view class="edit__title">修改报销单 {{ expenseNo }}</view>
+				<view class="edit__title">{{ isDraft ? '编辑草稿' : '修改报销单' }} {{ expenseNo }}</view>
+				<view v-if="isDraft" class="edit__draft-tip">草稿只有你自己能看到。发票到了在下方「新增附件 · 发票」上传，再点「提交审批」。</view>
 
 				<!-- 业务线 -->
 				<view class="edit__field">
@@ -108,10 +109,15 @@
 			<RyEmpty v-else-if="!loading" text="无法加载报销单" />
 		</scroll-view>
 
-		<!-- 底部：取消 / 保存并重新提交 -->
-		<view v-if="loaded" class="edit__footer ry-safe-bottom">
+		<!-- 底部：取消 / 保存并重新提交；草稿：删除 / 保存草稿 / 提交审批 -->
+		<view v-if="loaded && !isDraft" class="edit__footer ry-safe-bottom">
 			<button class="edit__btn edit__btn--cancel" @tap="cancel">取消</button>
 			<button class="edit__btn edit__btn--save" :loading="submitting" :disabled="submitting" @tap="onSubmit">保存并重新提交</button>
+		</view>
+		<view v-if="loaded && isDraft" class="edit__footer ry-safe-bottom">
+			<button class="edit__btn edit__btn--cancel" :disabled="submitting" @tap="onDeleteDraft">删除</button>
+			<button class="edit__btn edit__btn--cancel" :loading="savingDraft" :disabled="submitting || savingDraft" @tap="onSaveDraft">保存草稿</button>
+			<button class="edit__btn edit__btn--save" :loading="submitting" :disabled="submitting || savingDraft" @tap="onSubmit">提交审批</button>
 		</view>
 	</view>
 </template>
@@ -141,6 +147,7 @@ import {
 import { requiredLineFields, shownLineFields, validateExpense } from '@/shared/api/fieldRules'
 import type { MediaItem } from '@/uni_modules/ry-ui/components/RyMediaPicker/RyMediaPicker.vue'
 import { ApiError } from '@/shared/types/api'
+import { useStaffNotify } from '@/shared/composables/useStaffNotify'
 
 const bizLines = SUBMITTABLE_BUSINESS_LINES
 const blNames = SUBMITTABLE_BUSINESS_LINES.map((b) => b.label)
@@ -167,6 +174,9 @@ let expenseId = 0
 const loaded = ref(false)
 const loading = ref(false)
 const submitting = ref(false)
+const savingDraft = ref(false)
+const isDraft = ref(false) // 草稿（0096）：底部按钮换成 删除 / 保存草稿 / 提交审批
+const { ensureApprovalNotify } = useStaffNotify()
 const expenseNo = ref('')
 const attrText = ref('') // 归属只读展示（项目 · 楼房 · 房号）
 
@@ -235,6 +245,7 @@ onLoad(async (q) => {
 		}
 		const e = d.expense
 		expenseNo.value = e.expense_no
+		isDraft.value = e.approval_status === 'draft'
 		form.type = (e.type as ExpenseType) || 'reimbursement'
 		form.business_line = (['long_rent', 'homestay'].includes(e.business_line) ? e.business_line : '') as SubmitExpenseReq['business_line']
 		form.entity_id = e.entity_id || undefined
@@ -343,7 +354,8 @@ async function onSubmit() {
 	submitting.value = true
 	try {
 		const resp = await expenseApi.editResubmit(expenseId, payload)
-		uni.showToast({ title: resp.message || '已重新提交', icon: 'success' })
+		if (isDraft.value) await ensureApprovalNotify().catch(() => {})
+		uni.showToast({ title: isDraft.value ? '已提交审批' : resp.message || '已重新提交', icon: 'success' })
 		setTimeout(() => uni.navigateBack(), 800)
 	} catch (e: any) {
 		const msg = e instanceof ApiError ? e.message : '提交失败，请重试'
@@ -356,6 +368,37 @@ async function onSubmit() {
 function cancel() {
 	uni.navigateBack()
 }
+
+// 草稿：保存（不校验，仍是草稿）/ 删除（不可恢复）。
+async function onSaveDraft() {
+	savingDraft.value = true
+	try {
+		await expenseApi.saveDraft(buildPayload(), expenseId)
+		uni.showToast({ title: '草稿已保存', icon: 'success' })
+		setTimeout(() => uni.navigateBack(), 800)
+	} catch (e: any) {
+		const msg = e instanceof ApiError ? e.message : '保存失败，请重试'
+		uni.showModal({ title: '保存失败', content: msg, showCancel: false })
+	} finally {
+		savingDraft.value = false
+	}
+}
+function onDeleteDraft() {
+	uni.showModal({
+		title: '删除草稿',
+		content: `删除草稿 ${expenseNo.value}？删除后无法恢复。`,
+		success: async (r) => {
+			if (!r.confirm) return
+			try {
+				await expenseApi.deleteDraft(expenseId)
+				uni.showToast({ title: '草稿已删除', icon: 'success' })
+				setTimeout(() => uni.navigateBack(), 800)
+			} catch (e: any) {
+				uni.showToast({ title: e?.message || '删除失败', icon: 'none' })
+			}
+		},
+	})
+}
 </script>
 
 <style lang="scss" scoped>
@@ -363,6 +406,7 @@ function cancel() {
 .edit { height: 100vh; display: flex; flex-direction: column; }
 .edit__scroll { flex: 1; padding: $ry-space-md; box-sizing: border-box; }
 .edit__title { font-size: $ry-font-lg; font-weight: 600; color: $ry-text-primary; margin-bottom: $ry-space-md; }
+.edit__draft-tip { font-size: $ry-font-sm; color: $ry-text-secondary; background: $ry-bg-elevated; border-radius: $ry-radius-md; padding: $ry-space-sm $ry-space-md; margin-bottom: $ry-space-md; }
 .edit__field { margin-top: $ry-space-md; }
 .edit__field--half { flex: 1; }
 .edit__period { display: flex; gap: $ry-space-sm; }

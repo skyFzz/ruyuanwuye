@@ -61,6 +61,8 @@ export const PERM = {
 	bookingManage: 'booking.manage',
 	leaseView: 'lease.view',
 	leaseManage: 'lease.manage',
+	// 合同重签（0097，与「解约」同一批人：总经理/财务经理）。
+	leaseAmend: 'lease.amend',
 	// 问题反馈：全员可提交/查看本人；issue.manage（系统管理员/总经理）看全部、回复、关闭。
 	issueManage: 'issue.manage',
 	// 系统公告：announcement.manage（系统管理员/总经理）发布/编辑/删除全员横幅广播。

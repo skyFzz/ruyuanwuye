@@ -13,6 +13,10 @@ export const EP = {
 	expensesMine: '/api/expenses/mine',
 	expensesAll: '/api/expenses/all',
 	expense: (id: number | string) => `/api/expenses/${id}`,
+	// 草稿箱（后端 0096）：存草稿不校验、仅本人可见；提交草稿走 PUT /api/expenses/{id}。
+	expenseDrafts: '/api/expenses/drafts',
+	expenseDraft: (id: number | string) => `/api/expenses/drafts/${id}`,
+	expenseDraftCount: '/api/expenses/drafts/count',
 
 	// ── 审批（员工，expense.act）：收件箱 + 通过/驳回，员工端可移动审批 ──
 	approvalsInbox: '/api/approvals/inbox',
@@ -182,6 +186,9 @@ export const EP = {
 	leaseEdit: (id: number | string) => `/api/leases/${id}`,
 	// 续签：取源合同的房源/租客/费率/清单做预填（新租期从空开始），再走 POST /api/leases 创建新合同。
 	leaseRenewTemplate: (id: number | string) => `/api/leases/${id}/renew-template`,
+	// 重签（0097）：已签约合同改内容 → 生成待签约的新版本，客户签署后替代原合同。
+	leaseAmendTemplate: (id: number | string) => `/api/leases/${id}/amend-template`,
+	leaseAmend: (id: number | string) => `/api/leases/${id}/amend`,
 	leaseSignStatus: (id: number | string) => `/api/leases/${id}/sign-status`,
 	leaseDecline: (id: number | string) => `/api/leases/${id}/decline`, // 员工代客作废
 	// 客户本人签约 / 拒签（按合同 id）——现用后端已就绪的 RequireAuth 端点：

@@ -86,7 +86,7 @@ export const ATTACHMENT_PURPOSES: { value: AttachmentPurpose; label: string }[] 
 
 // 科目（ledger_subject）按类型给候选，单选下拉——对齐后端管理台 TYPE_SUBJECTS。
 // 未列出的类型（brokerage_fee/internal_transfer/其他付款默认）回落到 DEFAULT_SUBJECTS 首项。
-const REIMB_SUBJECTS = ['办公费', '交通费', '采购费', '维修费', '通讯费', '水电煤', '卫生打扫费', '网络费', '洗涤费', '其他']
+const REIMB_SUBJECTS = ['办公费', '交通费', '采购费', '维修费', '通讯费', '水电煤', '卫生打扫费', '网络费', '布草洗涤费', '其他']
 const TYPE_SUBJECTS: Partial<Record<ExpenseType, string[]>> = {
 	reimbursement: REIMB_SUBJECTS,
 	purchase_payment: ['采购费'],
@@ -148,7 +148,7 @@ const SUBJECT_TO_TYPE: Record<string, ExpenseType> = {
 	维修费: 'reimbursement',
 	通讯费: 'reimbursement',
 	卫生打扫费: 'reimbursement',
-	洗涤费: 'reimbursement',
+	布草洗涤费: 'reimbursement',
 	其他: 'other_payment',
 }
 export function typeForSubject(code: string): ExpenseType {
@@ -178,7 +178,8 @@ export const EXPENSE_SUBJECTS_FALLBACK: ExpenseSubject[] = [
 	{ code: '维修费', name: '维修费', type: 'reimbursement', desc: '员工垫付/需发票' },
 	{ code: '通讯费', name: '通讯费', type: 'reimbursement', desc: '员工垫付/需发票' },
 	{ code: '卫生打扫费', name: '卫生打扫费', type: 'reimbursement' },
-	{ code: '洗涤费', name: '洗涤费', type: 'reimbursement' },
+	{ code: '布草洗涤费', name: '布草洗涤费', type: 'reimbursement' },
+	{ code: '布草洗涤费', name: '布草洗涤费', type: 'other_payment', desc: '洗衣厂月结直付' },
 	{ code: '其他', name: '其他', type: 'other_payment' },
 ]
 

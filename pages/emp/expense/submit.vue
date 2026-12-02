@@ -155,6 +155,12 @@
 			</view>
 			<text v-if="missingHint" class="sb__missing">还需：{{ missingHint }}</text>
 		</view>
+
+		<!-- 存草稿（任一步可用；只需业务线 + 类目）：发票没到先存，之后在 我的报销 → 草稿箱 补上传再提交 -->
+		<view v-if="form.type && form.business_line" class="sb__draft">
+			<button class="sb__draft-btn" :loading="savingDraft" :disabled="savingDraft || submitting" @tap="onSaveDraft">存草稿</button>
+			<text class="sb__draft-hint">发票还没到？先存草稿，到了在「我的报销 → 草稿箱」补上传后提交。草稿只有你自己能看到。</text>
+		</view>
 	</RyStepper>
 </template>
 
@@ -226,6 +232,7 @@ const form = reactive<Omit<SubmitExpenseReq, 'lines'>>({
 })
 
 const submitting = ref(false)
+const savingDraft = ref(false)
 
 // 归属级联：项目 → 楼栋 → 房间。
 const projects = ref<ProjectLookup[]>([])
@@ -372,6 +379,21 @@ function validateStep(s: number): string {
 	return ''
 }
 
+// 存草稿：不做提交校验（后端只要求类目 + 业务线），不进审批。
+async function onSaveDraft() {
+	savingDraft.value = true
+	try {
+		const resp = await expenseApi.saveDraft(buildForm())
+		uni.showToast({ title: `已存草稿 ${resp.expense_no}`, icon: 'success' })
+		setTimeout(() => uni.navigateBack(), 800)
+	} catch (e: any) {
+		const msg = e instanceof ApiError ? e.message : '保存失败，请重试'
+		uni.showModal({ title: '保存失败', content: msg, showCancel: false })
+	} finally {
+		savingDraft.value = false
+	}
+}
+
 async function onSubmit() {
 	const payload = buildForm()
 	const missing = validateExpense(payload)
@@ -397,6 +419,9 @@ async function onSubmit() {
 
 <style lang="scss" scoped>
 @import '@/shared/theme/tokens.scss';
+.sb__draft { margin-top: $ry-space-lg; padding-top: $ry-space-md; border-top: 2rpx dashed $ry-border-color; }
+.sb__draft-btn { background: $ry-bg-elevated; color: $ry-color-primary; border: 2rpx solid $ry-color-primary; height: 76rpx; line-height: 72rpx; border-radius: 999rpx; font-size: $ry-font-base; &::after { border: none; } }
+.sb__draft-hint { display: block; color: $ry-text-secondary; font-size: $ry-font-sm; margin-top: $ry-space-xs; text-align: center; }
 .sb__pane { }
 .sb__h { display: block; font-size: $ry-font-lg; font-weight: 600; color: $ry-text-primary; margin-bottom: $ry-space-sm; }
 .sb__h--sub { margin-top: $ry-space-lg; }

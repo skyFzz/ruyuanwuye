@@ -88,7 +88,7 @@
 
 		<!-- 本人可「修改并重新提交」（未开始审批 or 已驳回）：底部操作条 -->
 		<view v-if="data && data.editable" class="detail__footer ry-safe-bottom">
-			<button class="detail__edit-btn" @tap="goEdit">修改并重新提交</button>
+			<button class="detail__edit-btn" @tap="goEdit">{{ h.approval_status === 'draft' ? '继续编辑 / 提交审批' : '修改并重新提交' }}</button>
 			<text class="detail__edit-hint">{{ editHint }}</text>
 		</view>
 	</view>
@@ -120,7 +120,9 @@ const applicantLine = computed(() => {
 })
 
 const editHint = computed(() =>
-	h.value.approval_status === 'rejected' ? '按驳回意见修改后重新走审批' : '审批开始前可修改'
+	h.value.approval_status === 'draft'
+		? '草稿只有你自己能看到，提交后才进入审批'
+		: h.value.approval_status === 'rejected' ? '按驳回意见修改后重新走审批' : '审批开始前可修改'
 )
 
 // 最近一次驳回：用于顶部红色横幅（原因 + 审批人）。

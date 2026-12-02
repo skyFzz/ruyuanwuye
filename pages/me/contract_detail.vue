@@ -10,6 +10,12 @@
 					</view>
 					<text class="cd__rent">¥{{ money(d.contract.monthly_rent) }}/月 · {{ d.contract.pay_plan }}</text>
 					<view class="cd__kv"><text class="cd__k">合同编号</text><text class="cd__v">{{ d.contract.contract_no }}</text></view>
+					<!-- 重签（0097）：本合同替代原合同。签署前原合同照常有效，已缴费用签署后自动转入本合同。 -->
+					<view v-if="d.contract.amends_contract_no" class="cd__amend">
+						{{ isPending
+							? `本合同是原合同 ${d.contract.amends_contract_no} 的变更版本。您签署后将替代原合同，已缴的押金和租金自动转入本合同，不会重复收取；签署前原合同照常有效。`
+							: `本合同替代了原合同 ${d.contract.amends_contract_no}。` }}
+					</view>
 					<view class="cd__kv"><text class="cd__k">房源</text><text class="cd__v">{{ d.contract.property }}{{ d.contract.room_no ? ' · ' + d.contract.room_no : '' }}</text></view>
 					<view class="cd__kv"><text class="cd__k">租客</text><text class="cd__v">{{ d.contract.tenant_name }}</text></view>
 					<view class="cd__kv"><text class="cd__k">租期</text><text class="cd__v">{{ d.contract.term }}</text></view>
@@ -91,9 +97,9 @@
 			<view class="ry-safe-bottom" />
 		</scroll-view>
 
-		<!-- 待签约：底部操作条（拒绝 + 去签名 / 确认签约） -->
+		<!-- 待签约：底部操作条（去签名 / 确认签约）。「拒绝」已移除：后端拒签接口仅限员工（lease.manage）；
+			 客户不签即可，需作废由业务员在后台「撤销」。 -->
 		<view v-if="isPending" class="cd__footer ry-safe-bottom">
-			<button class="cd__btn cd__btn--decline" :disabled="acting" @tap="onDecline">拒绝</button>
 			<button v-if="!signatureMediaId" class="cd__btn cd__btn--view" @tap="openSignPad">去签名</button>
 			<button v-else class="cd__btn cd__btn--sign" :loading="acting" :disabled="acting" @tap="onConfirmSign">确认签约</button>
 		</view>
@@ -349,30 +355,11 @@ async function onConfirmSign() {
 		acting.value = false
 	}
 }
-
-function onDecline() {
-	uni.showModal({
-		title: '拒绝签约',
-		editable: true,
-		placeholderText: '拒绝原因（选填）',
-		success: async (r) => {
-			if (!r.confirm) return
-			acting.value = true
-			try {
-				await myLeaseApi.decline(leaseId.value, (r as any).content || '')
-				uni.showModal({ title: '已拒绝', content: '您已拒绝该合同签约。', showCancel: false, success: () => load() })
-			} catch (e: any) {
-				uni.showToast({ title: e?.message || '操作失败', icon: 'none' })
-			} finally {
-				acting.value = false
-			}
-		},
-	})
-}
 </script>
 
 <style lang="scss" scoped>
 @import '@/shared/theme/tokens.scss';
+.cd__amend { margin-top: $ry-space-sm; padding: $ry-space-sm $ry-space-md; background: rgba(232,113,58,0.08); border-radius: $ry-radius-md; color: $ry-text-primary; font-size: $ry-font-sm; line-height: 1.6; }
 .cd { height: 100vh; display: flex; flex-direction: column; }
 .cd__scroll { flex: 1; padding: $ry-space-md; box-sizing: border-box; }
 .cd__head { display: flex; justify-content: space-between; align-items: center; }

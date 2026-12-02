@@ -13,6 +13,8 @@ export type LeaseStatus =
 	| 'closed'
 	| 'declined'
 	| 'expired'
+	// 已重签替代（ruyuancloud 0097）：客户签署了「重签」版本后，原合同变为此状态；已收期次转入新合同。
+	| 'superseded'
 export type BillKind = 'deposit' | 'rent'
 // 'cancelled'(已终止) = 合同解约/违约后，退租日之后才开始的未收期次被终止（ruyuancloud 0090）。
 // 与 'waived'(减免) 分开：减免是我们免掉本该收的钱，终止是那段租期根本没发生。
@@ -137,6 +139,10 @@ export interface ContractRow {
 	deposit: number
 	pay_plan: string
 	status: LeaseStatus
+	// 重签链（0097）：本合同重签自哪份 / 被哪份替代 / 正在等客户签的重签版本。无则不下发。
+	amends_contract_no?: string
+	superseded_by_contract_no?: string
+	open_amendment_no?: string
 }
 
 export interface BillRow {
@@ -177,8 +183,16 @@ export interface LeaseDetail {
 	// 解约记录：仅当本系统办过解约(违约/提前退租)时下发；旧库导入的「已解约」合同为 null，
 	// 只有状态没有事实，所以界面不要替它编造退租日。合同的「租期」始终是签约租期，不被改写。
 	termination?: Termination | null
+	// 重签链的合同 id（0097），供跳转。
+	amendment?: { amends_contract_id?: number; superseded_by_contract_id?: number; open_amendment_id?: number; superseded_at?: string }
 }
 
+
+// 发起重签的返回：新合同（待签约）+ 需财务另行处理的金额差异提示。
+export interface AmendResp extends SignLeaseResp {
+	id: number
+	warnings: string[]
+}
 
 // 解约/违约 记录（GET /api/leases/{id}.termination，ruyuancloud 0090）。
 export interface Termination {
@@ -202,6 +216,7 @@ export const LEASE_STATUS_LABEL: Record<LeaseStatus, string> = {
 	closed: '已关闭',
 	declined: '已拒签',
 	expired: '已过期',
+	superseded: '已重签替代',
 }
 
 export function leaseStatusType(s: LeaseStatus): 'success' | 'warning' | 'danger' | 'primary' | 'default' {
